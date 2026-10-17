@@ -1,4 +1,4 @@
-#include <Runtime/GAL/GraphicsDevice.h>
+#include <Runtime/GAL/GALDevice.h>
 
 #include <memory>
 
@@ -8,7 +8,7 @@
 namespace SnowyArk
 {
 
-std::unique_ptr<GraphicsDevice> GraphicsDevice::Create(const GraphicsBackend backend)
+std::unique_ptr<GALDevice> GALDevice::Create(const GraphicsBackend backend)
 {
     switch (backend)
     {

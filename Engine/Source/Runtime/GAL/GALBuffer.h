@@ -23,14 +23,14 @@ struct BufferDesc
     uint64_t size = 0;
 };
 
-class Buffer
+class GALBuffer
 {
 public:
-    Buffer(const Buffer&) = delete;
-    Buffer& operator=(const Buffer&) = delete;
+    GALBuffer(const GALBuffer&) = delete;
+    GALBuffer& operator=(const GALBuffer&) = delete;
 
     /// Destroys the buffer. The caller must already have waited out any GPU use, and the creating device must still be alive.
-    virtual ~Buffer() = default;
+    virtual ~GALBuffer() = default;
 
     /// Copies bytes into a Uniform buffer. Throws for other usages or out-of-range writes.
     /// The caller must wait for all GPU reads before writing, including draws recorded but not yet submitted.
@@ -50,7 +50,7 @@ public:
 
 protected:
     /// Stores backend-independent metadata for a fully allocated buffer.
-    Buffer(const uint64_t size, const BufferUsage usage)
+    GALBuffer(const uint64_t size, const BufferUsage usage)
         : m_Size(size), m_Usage(usage)
     {
     }

@@ -6,17 +6,17 @@
 #include <memory>
 #include <vector>
 
-#include <Runtime/GAL/Buffer.h>
-#include <Runtime/GAL/PipelineState.h>
-#include <Runtime/GAL/ResourceSet.h>
+#include <Runtime/GAL/GALBuffer.h>
+#include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GALResourceSet.h>
 
 namespace SnowyArk
 {
 
-class CommandBuffer;
-class GraphicsDevice;
+class GALCommandBuffer;
+class GALDevice;
 class ShaderLibrary;
-class SwapChain;
+class GALSwapChain;
 
 class RenderPipeline
 {
@@ -28,11 +28,11 @@ public:
 
     /// Creates the indexed rectangle pipeline, geometry, and independent uniform resources for each in-flight slot.
     /// Returns false without replacing live resources when already initialized. Call Shutdown after GPU completion before reinitializing.
-    [[nodiscard]] bool Initialize(GraphicsDevice& device, ShaderLibrary& shaders, const SwapChain& swapChain);
+    [[nodiscard]] bool Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain);
 
     /// Updates the completed frame slot's MVP and records the rotating rectangle; call once per successful BeginFrame.
     /// Both arguments are borrowed for this call only. No allocations or extra GPU waits occur here.
-    void Render(CommandBuffer& commandBuffer, const SwapChain& swapChain);
+    void Render(GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain);
 
     /// Releases pipeline and buffer resources. The creating device must still be alive, and GPU use must already have finished.
     void Shutdown();
@@ -40,8 +40,8 @@ public:
 private:
     struct FrameResources
     {
-        std::unique_ptr<Buffer> uniforms;
-        std::unique_ptr<ResourceSet> resources;
+        std::unique_ptr<GALBuffer> uniforms;
+        std::unique_ptr<GALResourceSet> resources;
     };
     struct Vertex
     {
@@ -64,9 +64,9 @@ private:
         { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = offsetof(Vertex, color) },
     };
 
-    std::unique_ptr<PipelineState> m_Pipeline;
-    std::unique_ptr<Buffer> m_VertexBuffer;
-    std::unique_ptr<Buffer> m_IndexBuffer;
+    std::unique_ptr<GALPipelineState> m_Pipeline;
+    std::unique_ptr<GALBuffer> m_VertexBuffer;
+    std::unique_ptr<GALBuffer> m_IndexBuffer;
     std::vector<FrameResources> m_Frames;
     std::chrono::steady_clock::time_point m_StartTime;
 };

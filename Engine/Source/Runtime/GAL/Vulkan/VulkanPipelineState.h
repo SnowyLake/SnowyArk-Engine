@@ -2,13 +2,13 @@
 
 #include <vector>
 
-#include <Runtime/GAL/PipelineState.h>
+#include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
 {
 
-class VulkanPipelineState final : public PipelineState
+class VulkanPipelineState final : public GALPipelineState
 {
 public:
     /// Takes ownership of a Vulkan pipeline and its layout.

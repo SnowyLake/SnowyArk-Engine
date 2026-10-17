@@ -7,16 +7,16 @@
 namespace SnowyArk
 {
 
-class Buffer;
-class PipelineState;
-class ResourceSet;
+class GALBuffer;
+class GALPipelineState;
+class GALResourceSet;
 
-class CommandBuffer
+class GALCommandBuffer
 {
 public:
-    CommandBuffer(const CommandBuffer&) = delete;
-    CommandBuffer& operator=(const CommandBuffer&) = delete;
-    virtual ~CommandBuffer() = default;
+    GALCommandBuffer(const GALCommandBuffer&) = delete;
+    GALCommandBuffer& operator=(const GALCommandBuffer&) = delete;
+    virtual ~GALCommandBuffer() = default;
 
     /// Returns the slot whose previous GPU work BeginFrame has waited for, not the swapchain image index.
     /// Only valid for this successful BeginFrame recording, until EndFrame, the next BeginFrame, recreation or shutdown.
@@ -35,12 +35,12 @@ public:
     virtual void EndRendering() = 0;
 
     /// Binds a graphics pipeline for subsequent draw calls.
-    virtual void SetPipeline(const PipelineState& pipelineState) = 0;
+    virtual void SetPipeline(const GALPipelineState& pipelineState) = 0;
 
     /// Binds immutable set 0 resources for the currently bound creating pipeline; incompatible sets throw.
     /// Set, pipeline and buffers must remain alive and uniform contents unchanged until GPU completion.
     /// SetPipeline clears resource binding state; rebind before drawing a pipeline with uniforms.
-    virtual void SetResourceSet(const ResourceSet& resources) = 0;
+    virtual void SetResourceSet(const GALResourceSet& resources) = 0;
 
     /// Sets the dynamic viewport.
     virtual void SetViewport(const Viewport& viewport) = 0;
@@ -50,11 +50,11 @@ public:
 
     /// Binds `buffer` for vertex input. `buffer` is borrowed for recording and must stay alive until the GPU finishes this frame.
     /// Requires Vertex usage, the same device, a supported binding, and offset less than GetSize(); invalid arguments throw.
-    virtual void SetVertexBuffer(const Buffer& buffer, uint32_t binding = 0, uint64_t offset = 0) = 0;
+    virtual void SetVertexBuffer(const GALBuffer& buffer, uint32_t binding = 0, uint64_t offset = 0) = 0;
 
     /// Binds `buffer` as the index buffer. `buffer` is borrowed for recording and must stay alive until the GPU finishes this frame.
     /// Requires Index usage, the same device, and an aligned offset with at least one complete index remaining; invalid arguments throw.
-    virtual void SetIndexBuffer(const Buffer& buffer, IndexType indexType, uint64_t offset = 0) = 0;
+    virtual void SetIndexBuffer(const GALBuffer& buffer, IndexType indexType, uint64_t offset = 0) = 0;
 
     /// Draws `vertexCount` vertices and `instanceCount` instances starting at vertex 0.
     virtual void Draw(uint32_t vertexCount, uint32_t instanceCount) = 0;
@@ -64,7 +64,7 @@ public:
     virtual void DrawIndexed(uint32_t indexCount, uint32_t instanceCount) = 0;
 
 protected:
-    CommandBuffer() = default;
+    GALCommandBuffer() = default;
 };
 
 }

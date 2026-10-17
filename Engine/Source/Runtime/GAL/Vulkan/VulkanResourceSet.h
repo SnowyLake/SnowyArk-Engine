@@ -1,13 +1,13 @@
 #pragma once
 
-#include <Runtime/GAL/ResourceSet.h>
+#include <Runtime/GAL/GALResourceSet.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
 {
 class VulkanPipelineState;
 
-class VulkanResourceSet final : public ResourceSet
+class VulkanResourceSet final : public GALResourceSet
 {
 public:
     /// Owns a descriptor pool and its single set; borrows the creating pipeline until destruction.

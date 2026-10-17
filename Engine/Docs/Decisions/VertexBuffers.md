@@ -10,11 +10,11 @@
 
 ## 上传由设备完成
 
-`GraphicsDevice::CreateBuffer` 接收 `BufferUsage` 和初始字节. 本文说明 `Vertex` 和 `Index` 用途; 动态常量使用独立的 [Uniform 路径](UniformBuffers.md). Vulkan 后端把顶点和索引字节写入 host-visible 且 host-coherent 的暂存缓冲, 再拷到 device-local 缓冲. 拷贝提交到图形队列, 调用返回前等待这次提交的 fence. 图形队列族包含 transfer, 缓冲使用 exclusive sharing. 暂存缓冲留在 Vulkan 后端.
+`GALDevice::CreateBuffer` 接收 `BufferUsage` 和初始字节. 本文说明 `Vertex` 和 `Index` 用途; 动态常量使用独立的 [Uniform 路径](UniformBuffers.md). Vulkan 后端把顶点和索引字节写入 host-visible 且 host-coherent 的暂存缓冲, 再拷到 device-local 缓冲. 拷贝提交到图形队列, 调用返回前等待这次提交的 fence. 图形队列族包含 transfer, 缓冲使用 exclusive sharing. 暂存缓冲留在 Vulkan 后端.
 
 GAL 约定调用成功返回时初始数据已可用于绘制, 不暴露队列和 fence. Vulkan 后端用同步屏障把 transfer write 对后续 vertex attribute / index read 可见. 空数据返回空指针, 无效 usage 和后端故障抛出异常. 上传提交后若 fence 等待失败, 在局部资源析构前尽力等待设备空闲, 再传播异常进入应用关闭路径; 设备丢失时仍按既定策略清理, 不继续绘制.
 
-`initialData` 只在这次调用期间借用. 返回的 `Buffer` 必须在创建它的 `GraphicsDevice` 销毁之前释放, 并且释放前 GPU 对这块缓冲的使用已经结束. `Application::Shutdown` 先 `WaitIdle`, 再由 `RenderPipeline::Shutdown` 释放缓冲和管线, 此时设备仍然存活.
+`initialData` 只在这次调用期间借用. 返回的 `GALBuffer` 必须在创建它的 `GALDevice` 销毁之前释放, 并且释放前 GPU 对这块缓冲的使用已经结束. `Application::Shutdown` 先 `WaitIdle`, 再由 `RenderPipeline::Shutdown` 释放缓冲和管线, 此时设备仍然存活.
 
 这次等待发生在创建缓冲时, 也可能受图形队列中此前提交的工作影响. 当前矩形的两个几何缓冲在初始化时创建, 不在每帧路径上增加分配或等待. Vertex / Index 上传用于静态数据初始化; 出现运行时批量上传需求时, 再增加批量上传与完成状态管理.
 
@@ -26,13 +26,13 @@ GAL 约定调用成功返回时初始数据已可用于绘制, 不暴露队列�
 
 ## 缓冲绑定与绘制范围
 
-`Buffer` 保存后端无关的字节大小和用途, 通过 `GetSize` / `GetUsage` 查询. Vulkan 绑定入口检查所属设备, 用途, binding 上限和偏移范围. 顶点缓冲不能作为索引缓冲使用, 反向也不允许. 索引偏移必须按 `UInt16` / `UInt32` 的 2 / 4 字节对齐, 且至少剩余一个完整索引. 这些约束对应 [Vulkan 索引缓冲绑定要求](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBindIndexBuffer.html).
+`GALBuffer` 保存后端无关的字节大小和用途, 通过 `GetSize` / `GetUsage` 查询. Vulkan 绑定入口检查所属设备, 用途, binding 上限和偏移范围. 顶点缓冲不能作为索引缓冲使用, 反向也不允许. 索引偏移必须按 `UInt16` / `UInt32` 的 2 / 4 字节对齐, 且至少剩余一个完整索引. 这些约束对应 [Vulkan 索引缓冲绑定要求](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBindIndexBuffer.html).
 
 `DrawIndexed` 检查当前录制是否已绑定索引缓冲, 并确保索引数量不超过绑定偏移之后的可用范围. 每次开始新帧录制时清空该状态. 这些检查不读取索引内容, 调用方仍须保证索引值和实例访问不会超出顶点缓冲. 无效参数抛出异常, 不录制对应的 Vulkan 命令.
 
 ## 每个缓冲单独分配内存
 
-每个 `Buffer` 对应一次 `vkAllocateMemory`. `maxMemoryAllocationCount` 的下限是 4096. 缓冲数量上去之后再改为子分配. 当前几何使用一块顶点缓冲和一块索引缓冲, 各帧槽的 Uniform 缓冲另行分配.
+每个 `GALBuffer` 对应一次 `vkAllocateMemory`. `maxMemoryAllocationCount` 的下限是 4096. 缓冲数量上去之后再改为子分配. 当前几何使用一块顶点缓冲和一块索引缓冲, 各帧槽的 Uniform 缓冲另行分配.
 
 ## 矩形示例
 

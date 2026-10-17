@@ -12,9 +12,9 @@
 
 #include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
-#include <Runtime/GAL/Buffer.h>
 #include <Runtime/GAL/FrameBegin.h>
-#include <Runtime/GAL/PipelineState.h>
+#include <Runtime/GAL/GALBuffer.h>
+#include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanPipelineState.h>
 #include <Runtime/GAL/Vulkan/VulkanResourceSet.h>
@@ -25,7 +25,7 @@
 namespace SnowyArk
 {
 
-std::unique_ptr<GraphicsDevice> VulkanDevice::Create()
+std::unique_ptr<GALDevice> VulkanDevice::Create()
 {
     return std::make_unique<VulkanDevice>();
 }
@@ -47,14 +47,14 @@ bool VulkanDevice::Initialize(const WindowNativeHandle& nativeHandle, const std:
     return true;
 }
 
-std::unique_ptr<SwapChain> VulkanDevice::CreateSwapChain(const Window& window)
+std::unique_ptr<GALSwapChain> VulkanDevice::CreateSwapChain(const Window& window)
 {
     auto swapChain = std::make_unique<VulkanSwapChain>(m_PhysicalDevice, m_Device, m_Surface, m_GraphicsQueueFamily, m_PresentQueueFamily, window.GetWidth(), window.GetHeight());
     EnsureRenderFinishedSemaphores(swapChain->GetImageCount());
     return swapChain;
 }
 
-std::unique_ptr<PipelineState> VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
+std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
 {
     if (desc.shaderSpirv.empty() || desc.vertexEntryName == nullptr || desc.fragmentEntryName == nullptr || desc.vertexEntryName[0] == '\0' || desc.fragmentEntryName[0] == '\0')
     {
@@ -221,7 +221,7 @@ std::unique_ptr<PipelineState> VulkanDevice::CreateGraphicsPipeline(const Graphi
                                                  std::vector<UniformBinding>(desc.uniformBindings.begin(), desc.uniformBindings.end()));
 }
 
-std::unique_ptr<Buffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
+std::unique_ptr<GALBuffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
 {
     if (desc.usage == BufferUsage::Uniform)
     {
@@ -270,7 +270,7 @@ std::unique_ptr<Buffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
     return std::make_unique<VulkanBuffer>(std::move(deviceBuffer.memory), std::move(deviceBuffer.buffer), size, desc.usage);
 }
 
-std::unique_ptr<ResourceSet> VulkanDevice::CreateResourceSet(const PipelineState& pipeline, const std::span<const UniformBufferBinding> bindings)
+std::unique_ptr<GALResourceSet> VulkanDevice::CreateResourceSet(const GALPipelineState& pipeline, const std::span<const UniformBufferBinding> bindings)
 {
     const auto* vulkanPipeline = dynamic_cast<const VulkanPipelineState*>(&pipeline);
     if (vulkanPipeline == nullptr || vulkanPipeline->GetDevice() != *m_Device || bindings.empty() || bindings.size() != vulkanPipeline->GetUniformBindings().size())
@@ -314,7 +314,7 @@ uint32_t VulkanDevice::GetFrameCount() const
     return k_MaxFramesInFlight;
 }
 
-CommandBuffer* VulkanDevice::BeginFrame(SwapChain& swapChain)
+GALCommandBuffer* VulkanDevice::BeginFrame(GALSwapChain& swapChain)
 {
     auto& vulkanSwapChain = static_cast<VulkanSwapChain&>(swapChain);
     if (!vulkanSwapChain.RecreateIfNeeded())
@@ -352,7 +352,7 @@ CommandBuffer* VulkanDevice::BeginFrame(SwapChain& swapChain)
     return m_CommandBuffers[m_FrameIndex].get();
 }
 
-void VulkanDevice::EndFrame(SwapChain& swapChain)
+void VulkanDevice::EndFrame(GALSwapChain& swapChain)
 {
     auto& vulkanSwapChain = static_cast<VulkanSwapChain&>(swapChain);
     const vk::CommandBuffer commandBuffer = m_CommandBuffers[m_FrameIndex]->GetHandle();

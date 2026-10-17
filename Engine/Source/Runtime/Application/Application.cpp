@@ -4,9 +4,9 @@
 
 #include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
-#include <Runtime/GAL/CommandBuffer.h>
-#include <Runtime/GAL/GraphicsDevice.h>
-#include <Runtime/GAL/SwapChain.h>
+#include <Runtime/GAL/GALCommandBuffer.h>
+#include <Runtime/GAL/GALDevice.h>
+#include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/Platform/Window.h>
 
 namespace SnowyArk
@@ -27,7 +27,7 @@ bool Application::Initialize(Window& window)
     }
 
     m_Window = &window;
-    m_Device = GraphicsDevice::Create(GraphicsBackend::Vulkan);
+    m_Device = GALDevice::Create(GraphicsBackend::Vulkan);
     if (m_Device == nullptr)
     {
         Shutdown();
@@ -75,7 +75,7 @@ void Application::Tick()
         m_SwapChain->Resize(m_Window->GetWidth(), m_Window->GetHeight());
     }
 
-    CommandBuffer* const commandBuffer = m_Device->BeginFrame(*m_SwapChain);
+    GALCommandBuffer* const commandBuffer = m_Device->BeginFrame(*m_SwapChain);
     if (commandBuffer == nullptr)
     {
         return;

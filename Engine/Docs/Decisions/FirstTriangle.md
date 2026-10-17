@@ -20,7 +20,7 @@ GLFW 通过 vcpkg 的 `glfw3` 包获取, 不 vendor 进 `ThirdParty/`.
 
 ## GAL 使用抽象基类
 
-GAL 按小型 RHI 设计: `GraphicsDevice`, `SwapChain`, `CommandBuffer`, `PipelineState` 是抽象基类, `GraphicsDevice::Create(GraphicsBackend)` 返回后端实现. 目的是以后能接 OpenGL / D3D, 而不是现在实现这些后端.
+GAL 按小型 RHI 设计: `GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALPipelineState` 是抽象基类, `GALDevice::Create(GraphicsBackend)` 返回后端实现. 目的是以后能接 OpenGL / D3D, 而不是现在实现这些后端.
 
 不采用的方案:
 
@@ -29,7 +29,7 @@ GAL 按小型 RHI 设计: `GraphicsDevice`, `SwapChain`, `CommandBuffer`, `Pipel
 - UE 那种延迟命令列表和 RHI 线程
 - 现在就建空的 `GAL/OpenGL` 或 `GAL/D3D12`
 
-录制入口叫 `CommandBuffer`, 对应 Vulkan / Metal 的命名, 也方便以后映射 D3D12 的 command list. 索引矩形 Pass 放在 `RenderPipeline`, 只调用这些虚接口.
+录制入口叫 `GALCommandBuffer`, 对应 Vulkan / Metal 的命名, 也方便以后映射 D3D12 的 command list. 索引矩形 Pass 放在 `RenderPipeline`, 只调用这些虚接口.
 
 ## Shader 使用 Slang
 

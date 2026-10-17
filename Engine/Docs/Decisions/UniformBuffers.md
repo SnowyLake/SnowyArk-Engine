@@ -11,19 +11,19 @@
 
 本阶段对应 Vulkan 教程的 [Descriptor layout and buffer](https://docs.vulkan.org/tutorial/latest/05_Uniform_buffers/00_Descriptor_set_layout_and_buffer.html) 和 [Descriptor pool and sets](https://docs.vulkan.org/tutorial/latest/05_Uniform_buffers/01_Descriptor_pool_and_sets.html). 示例更新模型, 观察和投影矩阵, GAL 负责通用的缓冲和 Shader 资源绑定.
 
-`BufferUsage::Uniform` 沿用 `GraphicsDevice::CreateBuffer`. `BufferDesc::size` 指定非零字节数, 当前不超过设备的 `maxUniformBufferRange`; `initialData` 可省略, 未提供的字节清零. `Buffer::Write` 接收字节 span 和偏移, 检查用途与范围. Vulkan 使用 host-visible, host-coherent 内存并持续映射, 不创建暂存缓冲. CPU 写入在提交前完成, coherent 内存不需要手动 flush. Vertex 和 Index 仍走原有同步上传路径, 不允许 `Write`.
+`BufferUsage::Uniform` 沿用 `GALDevice::CreateBuffer`. `BufferDesc::size` 指定非零字节数, 当前不超过设备的 `maxUniformBufferRange`; `initialData` 可省略, 未提供的字节清零. `GALBuffer::Write` 接收字节 span 和偏移, 检查用途与范围. Vulkan 使用 host-visible, host-coherent 内存并持续映射, 不创建暂存缓冲. CPU 写入在提交前完成, coherent 内存不需要手动 flush. Vertex 和 Index 仍走原有同步上传路径, 不允许 `Write`.
 
 `GraphicsPipelineDesc::uniformBindings` 声明 set 0 中各 binding 的编号和可见阶段, 支持 Vertex, Fragment 或两者. 后端检查重复编号和设备限制, 并将声明复制到管线. 空布局可用于不读取 Uniform 的 Shader. 布局与 Shader 的 binding, 类型, 阶段和实际读取范围必须一致, 当前没有自动反射来校验这一对应关系.
 
-`GraphicsDevice::CreateResourceSet` 接收管线和 `UniformBufferBinding` 列表. 每项绑定一段 Uniform 缓冲, 必须完整匹配布局, 不允许遗漏或重复. 缓冲必须来自同一设备, size 非零且范围有效, offset 满足设备的 Uniform 偏移对齐要求. 创建后绑定关系不可修改, 缓冲内容仍可在同步条件满足时更新.
+`GALDevice::CreateResourceSet` 接收管线和 `UniformBufferBinding` 列表. 每项绑定一段 Uniform 缓冲, 必须完整匹配布局, 不允许遗漏或重复. 缓冲必须来自同一设备, size 非零且范围有效, offset 满足设备的 Uniform 偏移对齐要求. 创建后绑定关系不可修改, 缓冲内容仍可在同步条件满足时更新.
 
-`CommandBuffer::SetPipeline` 后调用 `SetResourceSet`, 再绘制. 当前只接受由同一个管线实例创建的集合, 即使另一管线的布局相同也不共享. 切换或重复绑定管线会清空集合绑定状态, 新帧也清空状态. `Draw` 与 `DrawIndexed` 在缺少声明的资源绑定时抛出异常. descriptor set layout, pool 和 set 均由 Vulkan 后端管理, 不出现在公开 GAL 类型中.
+`GALCommandBuffer::SetPipeline` 后调用 `SetResourceSet`, 再绘制. 当前只接受由同一个管线实例创建的集合, 即使另一管线的布局相同也不共享. 切换或重复绑定管线会清空集合绑定状态, 新帧也清空状态. `Draw` 与 `DrawIndexed` 在缺少声明的资源绑定时抛出异常. descriptor set layout, pool 和 set 均由 Vulkan 后端管理, 不出现在公开 GAL 类型中.
 
 ## 帧槽与生命周期
 
-`GraphicsDevice::GetFrameCount` 返回固定的在途帧槽数. `BeginFrame` 成功后, `CommandBuffer::GetFrameIndex` 返回已等待前次提交完成的槽号, 它不是 swapchain image index. 槽号只在本次有效录制期间使用, 不能跨 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或关闭保存为写入许可.
+`GALDevice::GetFrameCount` 返回固定的在途帧槽数. `BeginFrame` 成功后, `GALCommandBuffer::GetFrameIndex` 返回已等待前次提交完成的槽号, 它不是 swapchain image index. 槽号只在本次有效录制期间使用, 不能跨 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或关闭保存为写入许可.
 
-`RenderPipeline` 初始化时为每个槽创建一个 Uniform 缓冲和一个资源集合. 每次成功取图后, 只更新当前槽的矩阵并绑定其集合. 当前 pass 每帧调用一次 `Render`; 如果同帧多次绘制需要不同常量, 必须使用不同缓冲区域或不同缓冲, 不能在录制后改写先前 draw 将读取的字节. 通用 `Buffer::Write` 不自动等待 GPU, 调用方负责同步; 当前槽的 fence 也不能保护在其他槽中共享使用的同一缓冲.
+`RenderPipeline` 初始化时为每个槽创建一个 Uniform 缓冲和一个资源集合. 每次成功取图后, 只更新当前槽的矩阵并绑定其集合. 当前 pass 每帧调用一次 `Render`; 如果同帧多次绘制需要不同常量, 必须使用不同缓冲区域或不同缓冲, 不能在录制后改写先前 draw 将读取的字节. 通用 `GALBuffer::Write` 不自动等待 GPU, 调用方负责同步; 当前槽的 fence 也不能保护在其他槽中共享使用的同一缓冲.
 
 常规帧只计算矩阵, 拷贝 192 字节并绑定已有集合, 不增加动态分配, descriptor 分配或 GPU 等待. swapchain 重建不重建 UBO 和描述符; 恢复取图后依据新 extent 计算投影. 零尺寸和取图失败沿用原来的跳帧流程.
 

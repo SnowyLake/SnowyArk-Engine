@@ -108,7 +108,7 @@ void VulkanCommandBuffer::EndRendering()
     m_CommandBuffer.endRendering();
 }
 
-void VulkanCommandBuffer::SetPipeline(const PipelineState& pipelineState)
+void VulkanCommandBuffer::SetPipeline(const GALPipelineState& pipelineState)
 {
     const auto* vulkanPipeline = dynamic_cast<const VulkanPipelineState*>(&pipelineState);
     if (vulkanPipeline == nullptr || vulkanPipeline->GetDevice() != m_Device)
@@ -120,7 +120,7 @@ void VulkanCommandBuffer::SetPipeline(const PipelineState& pipelineState)
     m_ResourcesBound = false;
 }
 
-void VulkanCommandBuffer::SetResourceSet(const ResourceSet& resources)
+void VulkanCommandBuffer::SetResourceSet(const GALResourceSet& resources)
 {
     const auto* set = dynamic_cast<const VulkanResourceSet*>(&resources);
     if (set == nullptr || m_Pipeline == nullptr || &set->GetPipeline() != m_Pipeline)
@@ -161,7 +161,7 @@ void VulkanCommandBuffer::SetScissor(const Rect2D& scissor)
     m_CommandBuffer.setScissor(0, vkScissor);
 }
 
-void VulkanCommandBuffer::SetVertexBuffer(const Buffer& buffer, const uint32_t binding, const uint64_t offset)
+void VulkanCommandBuffer::SetVertexBuffer(const GALBuffer& buffer, const uint32_t binding, const uint64_t offset)
 {
     const auto& vulkanBuffer = dynamic_cast<const VulkanBuffer&>(buffer);
     if (vulkanBuffer.GetDevice() != m_Device || buffer.GetUsage() != BufferUsage::Vertex || binding >= m_MaxVertexBindings || offset >= buffer.GetSize())
@@ -172,7 +172,7 @@ void VulkanCommandBuffer::SetVertexBuffer(const Buffer& buffer, const uint32_t b
     m_CommandBuffer.bindVertexBuffers(binding, vulkanBuffer.GetHandle(), vkOffset);
 }
 
-void VulkanCommandBuffer::SetIndexBuffer(const Buffer& buffer, const IndexType indexType, const uint64_t offset)
+void VulkanCommandBuffer::SetIndexBuffer(const GALBuffer& buffer, const IndexType indexType, const uint64_t offset)
 {
     const auto& vulkanBuffer = dynamic_cast<const VulkanBuffer&>(buffer);
     if (vulkanBuffer.GetDevice() != m_Device || buffer.GetUsage() != BufferUsage::Index || offset >= buffer.GetSize())

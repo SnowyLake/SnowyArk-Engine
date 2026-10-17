@@ -98,7 +98,7 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 | `Core/` | 不依赖其他引擎模块的基础设施, 目前有日志, 可执行文件路径, 以及关闭时的 GPU 等待辅助 |
 | `Application/` | 运行时子系统的初始化, 每帧推进 (Tick), 关闭与资源释放. Tick 不等待窗口事件; BeginFrame 返回空指针时跳过 Render / EndFrame |
 | `Platform/` | 通用窗口接口, 含非阻塞 `PumpEvents` 和可阻塞的 `WaitEvents`. Windows 实现当前使用 GLFW, 不使用原生 Win32 窗口 |
-| `GAL/` | Graphics Abstract Layer. 公共头是抽象基类 (`GraphicsDevice`, `SwapChain`, `CommandBuffer`, `PipelineState`, `Buffer`, `ResourceSet`), 由 `GraphicsDevice::Create` 按 `GraphicsBackend` 创建; 管线描述声明资源布局 |
+| `GAL/` | Graphics Abstract Layer. 公共头是抽象基类 (`GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALPipelineState`, `GALBuffer`, `GALResourceSet`), 由 `GALDevice::Create` 按 `GraphicsBackend` 创建; 管线描述声明资源布局 |
 | `GAL/Vulkan/` | GAL 的 Vulkan 后端, 唯一允许出现 `vk::*` 的目录 |
 | `Shader/` | 运行时读取 SPIR-V. `ShaderLibrary::Load` 在文件缺失, 大小为 0, 不是 4 字节倍数, 或超出 `size_t` / `streamsize` 可表示范围时返回 false. 源文件是 Slang, 由 CMake 调用 `slangc` 编译 |
 | `RenderPipeline/` | 上层帧级渲染管线. 管理矩形几何和每帧槽的 MVP 缓冲及资源集合, 只通过 GAL 虚接口录制; `RenderTransforms` 构造本 pass 的矩阵 |
@@ -117,11 +117,11 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 
 Editor 首版已经有窗口和索引矩形 pass. GUI 框架, 播放模式, `IApplication` 和继承体系不在当前阶段引入.
 
-GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Application` 只依赖抽象基类. 现在 `GraphicsDevice::Create` 只实现 `GraphicsBackend::Vulkan`. 以后加 D3D 或 OpenGL 时新增 `GAL/<Api>/` 目录和工厂分支, 不改 Pass 录制代码. 不使用 CRTP, 也不把 `GraphicsDevice` typedef 成某个后端. 延迟命令编码和 RHI 线程不在当前范围.
+GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Application` 只依赖抽象基类. 现在 `GALDevice::Create` 只实现 `GraphicsBackend::Vulkan`. 以后加 D3D 或 OpenGL 时新增 `GAL/<Api>/` 目录和工厂分支, 不改 Pass 录制代码. 不使用 CRTP, 也不把 `GALDevice` typedef 成某个后端. 延迟命令编码和 RHI 线程不在当前范围.
 
-录制对象命名为 `CommandBuffer`. fence, command pool, image view, descriptor pool 和缓冲上传留在 Vulkan 后端内部. 顶点缓冲的约定见 [顶点缓冲](Decisions/VertexBuffers.md), 资源布局, 帧槽与矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md).
+录制对象命名为 `GALCommandBuffer`. fence, command pool, image view, descriptor pool 和缓冲上传留在 Vulkan 后端内部. 顶点缓冲的约定见 [顶点缓冲](Decisions/VertexBuffers.md), 资源布局, 帧槽与矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md).
 
-`GraphicsDevice::BeginFrame` 返回非拥有的 `CommandBuffer*`, 有效期到本次 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或 `Shutdown`. 取图失败, 窗口为零, 或 swapchain 仍待重建时返回空指针; 上层只在非空时调用 `Render` / `EndFrame`. acquire 区分 Success, Suboptimal, OutOfDate. Suboptimal 完成本帧并消费 acquire semaphore, 把重建留到本帧呈现之后. OutOfDate 和零尺寸跳过本帧, 不 reset fence, 也不使用无效 image index. 重建请求在零尺寸期间保留, 窗口恢复后再创建. 新的 image 和 image view 创建成功后再写入成员, 避免只清掉 view 的半成品. 创建会传入 `oldSwapchain`, 失败时旧 swapchain 也可能已退役 (retired), 所以抛出后不能再当可绘制 swapchain 用, 只留给随后的清理.
+`GALDevice::BeginFrame` 返回非拥有的 `GALCommandBuffer*`, 有效期到本次 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或 `Shutdown`. 取图失败, 窗口为零, 或 swapchain 仍待重建时返回空指针; 上层只在非空时调用 `Render` / `EndFrame`. acquire 区分 Success, Suboptimal, OutOfDate. Suboptimal 完成本帧并消费 acquire semaphore, 把重建留到本帧呈现之后. OutOfDate 和零尺寸跳过本帧, 不 reset fence, 也不使用无效 image index. 重建请求在零尺寸期间保留, 窗口恢复后再创建. 新的 image 和 image view 创建成功后再写入成员, 避免只清掉 view 的半成品. 创建会传入 `oldSwapchain`, 失败时旧 swapchain 也可能已退役 (retired), 所以抛出后不能再当可绘制 swapchain 用, 只留给随后的清理.
 
 关闭时, `Application::Shutdown` 和 `VulkanDevice::Shutdown` 为 `noexcept`. `waitIdle` 失败 (例如 DeviceLost) 时, `CleanupWait::TryWait` 向 stderr 写一条尽力而为的诊断, 然后仍按依赖顺序释放已创建对象, 析构不向外抛异常. `RenderPipeline::Shutdown` 在这次等待之后释放管线和缓冲, 设备此时仍然存活. `Application::Initialize` 若已持有 window, device 或 swapchain, 返回 false 且不改现有对象. 工厂返回空指针或其他失败会先 Shutdown; 构造过程中抛出时由析构走同一条路径.
 
@@ -131,7 +131,7 @@ GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Appl
 
 - `Core` 不依赖其他 SnowyArk 模块.
 - `RenderPipeline` 使用 `GAL` 的通用接口与 `Shader` 模块, 不直接依赖 `GAL/Vulkan` 后端.
-- Vulkan 类型只允许出现在 `Engine/Source/Runtime/GAL/Vulkan/`. `GraphicsDevice.cpp` 是工厂, 可以 include 后端头文件以调用 `VulkanDevice::Create`, 但 `vk::*` 仍不应写进该文件.
+- Vulkan 类型只允许出现在 `Engine/Source/Runtime/GAL/Vulkan/`. `GALDevice.cpp` 是工厂, 可以 include 后端头文件以调用 `VulkanDevice::Create`, 但 `vk::*` 仍不应写进该文件.
 - 平台专用类型只允许出现在对应的平台实现目录.
 - `ShaderCompiler` 可以包含 `ShaderPackage.h`, 但不链接完整的 `SnowyArk` 运行时库.
 - `Editor` 链接由 Runtime 构建的 `SnowyArk` 引擎库, `Runtime` 不依赖 `Editor`, `Tools` 或 `Samples`.

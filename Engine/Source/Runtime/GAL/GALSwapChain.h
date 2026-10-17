@@ -7,12 +7,12 @@
 namespace SnowyArk
 {
 
-class SwapChain
+class GALSwapChain
 {
 public:
-    SwapChain(const SwapChain&) = delete;
-    SwapChain& operator=(const SwapChain&) = delete;
-    virtual ~SwapChain() = default;
+    GALSwapChain(const GALSwapChain&) = delete;
+    GALSwapChain& operator=(const GALSwapChain&) = delete;
+    virtual ~GALSwapChain() = default;
 
     /// Returns the current swapchain image extent.
     virtual Extent2D GetExtent() const = 0;
@@ -24,7 +24,7 @@ public:
     virtual void Resize(uint32_t width, uint32_t height) = 0;
 
 protected:
-    SwapChain() = default;
+    GALSwapChain() = default;
 };
 
 }

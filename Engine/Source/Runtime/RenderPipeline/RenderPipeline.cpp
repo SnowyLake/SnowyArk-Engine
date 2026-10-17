@@ -5,12 +5,12 @@
 #include <utility>
 
 #include <Runtime/Core/Log.h>
-#include <Runtime/GAL/Buffer.h>
-#include <Runtime/GAL/CommandBuffer.h>
-#include <Runtime/GAL/GraphicsDevice.h>
+#include <Runtime/GAL/GALBuffer.h>
+#include <Runtime/GAL/GALCommandBuffer.h>
+#include <Runtime/GAL/GALDevice.h>
+#include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/GraphicsTypes.h>
-#include <Runtime/GAL/PipelineState.h>
-#include <Runtime/GAL/SwapChain.h>
 #include <Runtime/RenderPipeline/RenderTransforms.h>
 #include <Runtime/Shader/ShaderLibrary.h>
 
@@ -24,7 +24,7 @@ RenderPipeline::~RenderPipeline()
     Shutdown();
 }
 
-bool RenderPipeline::Initialize(GraphicsDevice& device, ShaderLibrary& shaders, const SwapChain& swapChain)
+bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain)
 {
     if (m_Pipeline != nullptr || m_VertexBuffer != nullptr || m_IndexBuffer != nullptr || !m_Frames.empty())
     {
@@ -41,8 +41,8 @@ bool RenderPipeline::Initialize(GraphicsDevice& device, ShaderLibrary& shaders, 
     indexDesc.usage = BufferUsage::Index;
     indexDesc.initialData = std::as_bytes(std::span { k_Indices });
 
-    std::unique_ptr<Buffer> vertexBuffer = device.CreateBuffer(vertexDesc);
-    std::unique_ptr<Buffer> indexBuffer = device.CreateBuffer(indexDesc);
+    std::unique_ptr<GALBuffer> vertexBuffer = device.CreateBuffer(vertexDesc);
+    std::unique_ptr<GALBuffer> indexBuffer = device.CreateBuffer(indexDesc);
     if (vertexBuffer == nullptr || indexBuffer == nullptr)
     {
         return false;
@@ -58,7 +58,7 @@ bool RenderPipeline::Initialize(GraphicsDevice& device, ShaderLibrary& shaders, 
     constexpr UniformBinding uniformBindings[] { { .binding = 0, .stages = ShaderStages::Vertex } };
     desc.uniformBindings = uniformBindings;
     desc.frontFace = FrontFace::CounterClockwise;
-    std::unique_ptr<PipelineState> pipeline = device.CreateGraphicsPipeline(desc);
+    std::unique_ptr<GALPipelineState> pipeline = device.CreateGraphicsPipeline(desc);
     if (pipeline == nullptr)
     {
         return false;
@@ -91,7 +91,7 @@ bool RenderPipeline::Initialize(GraphicsDevice& device, ShaderLibrary& shaders, 
     return true;
 }
 
-void RenderPipeline::Render(CommandBuffer& commandBuffer, const SwapChain& swapChain)
+void RenderPipeline::Render(GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain)
 {
     const Extent2D extent = swapChain.GetExtent();
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_StartTime).count();

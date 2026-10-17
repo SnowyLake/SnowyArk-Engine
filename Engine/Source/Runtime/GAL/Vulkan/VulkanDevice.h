@@ -4,14 +4,14 @@
 #include <span>
 #include <vector>
 
-#include <Runtime/GAL/GraphicsDevice.h>
+#include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/Vulkan/VulkanCommandBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
 {
 
-class VulkanDevice final : public GraphicsDevice
+class VulkanDevice final : public GALDevice
 {
 public:
     VulkanDevice() = default;
@@ -20,16 +20,16 @@ public:
     ~VulkanDevice() noexcept override;
 
     /// Creates a Vulkan graphics device.
-    [[nodiscard]] static std::unique_ptr<GraphicsDevice> Create();
+    [[nodiscard]] static std::unique_ptr<GALDevice> Create();
 
     bool Initialize(const WindowNativeHandle& nativeHandle, std::span<const char* const> instanceExtensions) override;
-    std::unique_ptr<SwapChain> CreateSwapChain(const Window& window) override;
-    std::unique_ptr<PipelineState> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
-    std::unique_ptr<Buffer> CreateBuffer(const BufferDesc& desc) override;
-    std::unique_ptr<ResourceSet> CreateResourceSet(const PipelineState& pipeline, std::span<const UniformBufferBinding> bindings) override;
+    std::unique_ptr<GALSwapChain> CreateSwapChain(const Window& window) override;
+    std::unique_ptr<GALPipelineState> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    std::unique_ptr<GALBuffer> CreateBuffer(const BufferDesc& desc) override;
+    std::unique_ptr<GALResourceSet> CreateResourceSet(const GALPipelineState& pipeline, std::span<const UniformBufferBinding> bindings) override;
     uint32_t GetFrameCount() const override;
-    CommandBuffer* BeginFrame(SwapChain& swapChain) override;
-    void EndFrame(SwapChain& swapChain) override;
+    GALCommandBuffer* BeginFrame(GALSwapChain& swapChain) override;
+    void EndFrame(GALSwapChain& swapChain) override;
     void WaitIdle() override;
 
     /// Releases Vulkan objects without throwing after a failed cleanup wait.

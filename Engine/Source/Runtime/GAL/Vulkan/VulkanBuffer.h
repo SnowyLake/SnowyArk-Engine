@@ -2,13 +2,13 @@
 
 #include <cstdint>
 
-#include <Runtime/GAL/Buffer.h>
+#include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
 {
 
-class VulkanBuffer final : public Buffer
+class VulkanBuffer final : public GALBuffer
 {
 public:
     /// Takes ownership of a buffer and the device memory bound to it. `buffer` is destroyed before `memory`.

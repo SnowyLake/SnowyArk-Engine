@@ -1,13 +1,13 @@
 #pragma once
 
-#include <Runtime/GAL/CommandBuffer.h>
+#include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
 {
 class VulkanPipelineState;
 
-class VulkanCommandBuffer final : public CommandBuffer
+class VulkanCommandBuffer final : public GALCommandBuffer
 {
 public:
     /// Wraps a command buffer with its owning device and vertex binding limit.
@@ -25,12 +25,12 @@ public:
     void TransitionToPresent() override;
     void BeginRendering(const Color& clearColor) override;
     void EndRendering() override;
-    void SetPipeline(const PipelineState& pipelineState) override;
-    void SetResourceSet(const ResourceSet& resources) override;
+    void SetPipeline(const GALPipelineState& pipelineState) override;
+    void SetResourceSet(const GALResourceSet& resources) override;
     void SetViewport(const Viewport& viewport) override;
     void SetScissor(const Rect2D& scissor) override;
-    void SetVertexBuffer(const Buffer& buffer, uint32_t binding, uint64_t offset) override;
-    void SetIndexBuffer(const Buffer& buffer, IndexType indexType, uint64_t offset) override;
+    void SetVertexBuffer(const GALBuffer& buffer, uint32_t binding, uint64_t offset) override;
+    void SetIndexBuffer(const GALBuffer& buffer, IndexType indexType, uint64_t offset) override;
     void Draw(uint32_t vertexCount, uint32_t instanceCount) override;
     void DrawIndexed(uint32_t indexCount, uint32_t instanceCount) override;
 

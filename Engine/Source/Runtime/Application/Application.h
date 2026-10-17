@@ -2,8 +2,8 @@
 
 #include <memory>
 
-#include <Runtime/GAL/GraphicsDevice.h>
-#include <Runtime/GAL/SwapChain.h>
+#include <Runtime/GAL/GALDevice.h>
+#include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/RenderPipeline/RenderPipeline.h>
 #include <Runtime/Shader/ShaderLibrary.h>
 
@@ -35,8 +35,8 @@ public:
 
 private:
     Window* m_Window = nullptr;
-    std::unique_ptr<GraphicsDevice> m_Device;
-    std::unique_ptr<SwapChain> m_SwapChain;
+    std::unique_ptr<GALDevice> m_Device;
+    std::unique_ptr<GALSwapChain> m_SwapChain;
     ShaderLibrary m_ShaderLibrary;
     RenderPipeline m_RenderPipeline;
 };

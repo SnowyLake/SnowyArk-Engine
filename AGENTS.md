@@ -24,6 +24,7 @@
 ## 代码约定
 
 - 目录和 C++ 文件采用 PascalCase, `CMakeLists.txt` 等工具约定的文件名保持原样.
+- GAL 抽象基类使用 `GAL` 前缀, 后端实现使用对应 API 前缀, 如 `GALDevice` / `VulkanDevice`; 文件名与主类型一致. 描述结构和枚举按用途命名.
 - 引擎类型及必要的非成员函数放在唯一命名空间 `SnowyArk` 中, 不再按 Runtime / Editor 拆嵌套命名空间. 项目自有 C++ 代码禁止使用匿名命名空间; 类专属辅助类型和常量归入类的私有成员, 函数归属遵循下节.
 - 项目头文件统一使用 `#pragma once`.
 - 项目 include 使用以 `Engine/Source/` 为根的 `<Runtime/...>`, `<Editor/...>` 或 `<Tools/...>` 路径, 不使用父目录相对路径; 详见 [依赖规则](Engine/Docs/Architecture.md#依赖规则).

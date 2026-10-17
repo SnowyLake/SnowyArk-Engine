@@ -58,15 +58,15 @@ struct GraphicsPipelineDesc
     FrontFace frontFace = FrontFace::Clockwise;
 };
 
-class PipelineState
+class GALPipelineState
 {
 public:
-    PipelineState(const PipelineState&) = delete;
-    PipelineState& operator=(const PipelineState&) = delete;
-    virtual ~PipelineState() = default;
+    GALPipelineState(const GALPipelineState&) = delete;
+    GALPipelineState& operator=(const GALPipelineState&) = delete;
+    virtual ~GALPipelineState() = default;
 
 protected:
-    PipelineState() = default;
+    GALPipelineState() = default;
 };
 
 }

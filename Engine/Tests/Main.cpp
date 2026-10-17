@@ -18,13 +18,13 @@
 #include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
-#include <Runtime/GAL/Buffer.h>
-#include <Runtime/GAL/CommandBuffer.h>
 #include <Runtime/GAL/FrameBegin.h>
-#include <Runtime/GAL/GraphicsDevice.h>
-#include <Runtime/GAL/PipelineState.h>
-#include <Runtime/GAL/ResourceSet.h>
-#include <Runtime/GAL/SwapChain.h>
+#include <Runtime/GAL/GALBuffer.h>
+#include <Runtime/GAL/GALCommandBuffer.h>
+#include <Runtime/GAL/GALDevice.h>
+#include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GALResourceSet.h>
+#include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/RenderPipeline/RenderPipeline.h>
 #include <Runtime/RenderPipeline/RenderTransforms.h>
@@ -166,7 +166,7 @@ struct CleanupOwner
 
 struct GpuCleanupWait
 {
-    GraphicsDevice& device;
+    GALDevice& device;
 
     /// Drains submitted work before test resources unwind, including on a failed check.
     ~GpuCleanupWait()
@@ -183,7 +183,7 @@ void TestRunner::RunGpuChecks()
         Require(false, "GPU test window creation");
         return;
     }
-    auto device = GraphicsDevice::Create(GraphicsBackend::Vulkan);
+    auto device = GALDevice::Create(GraphicsBackend::Vulkan);
     if (!device->Initialize(window.GetNativeHandle(), window.GetInstanceExtensions()))
     {
         Require(false, "GPU test device initialization");
@@ -197,12 +197,12 @@ void TestRunner::RunGpuChecks()
         return;
     }
     RenderPipeline renderPipeline;
-    std::unique_ptr<Buffer> vertexBuffer;
-    std::unique_ptr<Buffer> indexBuffer;
-    std::unique_ptr<PipelineState> pipeline;
-    std::unique_ptr<PipelineState> otherPipeline;
-    std::vector<std::unique_ptr<Buffer>> uniformBuffers;
-    std::vector<std::unique_ptr<ResourceSet>> resourceSets;
+    std::unique_ptr<GALBuffer> vertexBuffer;
+    std::unique_ptr<GALBuffer> indexBuffer;
+    std::unique_ptr<GALPipelineState> pipeline;
+    std::unique_ptr<GALPipelineState> otherPipeline;
+    std::vector<std::unique_ptr<GALBuffer>> uniformBuffers;
+    std::vector<std::unique_ptr<GALResourceSet>> resourceSets;
     GpuCleanupWait cleanup { *device };
     const bool initialized = renderPipeline.Initialize(*device, shaders, *swapChain);
     Require(initialized, "Rectangle initializes");

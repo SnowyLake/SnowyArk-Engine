@@ -9,7 +9,7 @@ namespace SnowyArk
 {
 
 VulkanBuffer::VulkanBuffer(vk::raii::DeviceMemory memory, vk::raii::Buffer buffer, const uint64_t size, const BufferUsage usage)
-    : Buffer(size, usage), m_Memory(std::move(memory)), m_Buffer(std::move(buffer))
+    : GALBuffer(size, usage), m_Memory(std::move(memory)), m_Buffer(std::move(buffer))
 {
     if (usage == BufferUsage::Uniform)
     {

@@ -4,13 +4,13 @@
 #include <vector>
 
 #include <Runtime/GAL/FrameBegin.h>
-#include <Runtime/GAL/SwapChain.h>
+#include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
 {
 
-class VulkanSwapChain final : public SwapChain
+class VulkanSwapChain final : public GALSwapChain
 {
 public:
     /// Creates a swapchain for the given device, surface, and framebuffer size.
