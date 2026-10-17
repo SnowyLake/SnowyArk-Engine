@@ -49,7 +49,7 @@ cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-`SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt16 矩形和 UInt32 三角形, 覆盖帧槽复用及同尺寸 swapchain 重建. 构建测试目标时同步更新其 Shader 副本. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查, Release 不启用.
+`SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt16 矩形和 UInt32 三角形, 覆盖帧槽复用及同尺寸 swapchain 重建. 构建测试目标时同步更新其 Shader 副本. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查: 初始化时检查并启用 `VK_EXT_debug_utils`, 以及由 `VK_LAYER_KHRONOS_validation` 提供的 `VK_EXT_validation_features`; 缺少所需 layer 或扩展时明确报错. Release 不启用这些诊断功能.
 
 Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编号和阶段, 集合中的空指针 / 错误用途 / 缺失或未知 binding / 无效范围, 创建管线身份不匹配, 缺失资源的 draw, 以及重新绑定管线后的状态重置. 每帧依据已完成的槽更新独立 UBO, 并通过真实 GPU 提交覆盖复用和重建.
 

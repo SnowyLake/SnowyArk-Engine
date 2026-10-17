@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -445,6 +446,11 @@ void VulkanDevice::CreateInstance(const std::span<const char* const> instanceExt
             Log::Fatal("VK_EXT_debug_utils is not available.");
         }
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        if (!HasExtension(m_Context.enumerateInstanceExtensionProperties(std::string { "VK_LAYER_KHRONOS_validation" }), VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME))
+        {
+            Log::Fatal("VK_EXT_validation_features is not provided by VK_LAYER_KHRONOS_validation. Update the LunarG Vulkan SDK.");
+        }
+        extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
     }
 
     constexpr vk::ApplicationInfo appInfo {
