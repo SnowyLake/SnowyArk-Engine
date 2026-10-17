@@ -13,7 +13,7 @@
 
 ## 目标
 
-SnowyArk 用于实时渲染的学习和实验. 当前编辑器可以打开窗口, 用顶点和索引缓冲绘制矩形, 通过逐帧更新的 Uniform 矩阵完成透视和旋转. 本文说明代码应放在哪里, 以及各模块已经承担和后续实现时应承担的职责.
+SnowyArk 用于实时渲染的学习和实验. 当前编辑器可以打开窗口, 用顶点和索引缓冲绘制纹理矩形, 通过逐帧更新的 Uniform 矩阵完成透视和旋转. 本文说明代码应放在哪里, 以及各模块已经承担和后续实现时应承担的职责.
 
 项目使用 CMake 和 C++20. 编译选项见 [CMake 维护](Building.md#cmake-维护), 命名和注释要求见 [代码约定](../../AGENTS.md#代码约定).
 
@@ -23,6 +23,7 @@ SnowyArk 用于实时渲染的学习和实验. 当前编辑器可以打开窗口
 SnowyArk-Engine/
 ├─ Engine/
 │  ├─ Assets/
+│  │  ├─ Textures/
 │  │  └─ Shaders/
 │  │     ├─ Include/
 │  │     └─ Passes/
@@ -34,6 +35,7 @@ SnowyArk-Engine/
 │  │  │  ├─ GAL/
 │  │  │  │  └─ Vulkan/
 │  │  │  ├─ Shader/
+│  │  │  ├─ Image/
 │  │  │  ├─ RenderPipeline/
 │  │  │  └─ CMakeLists.txt
 │  │  ├─ Editor/
@@ -52,7 +54,9 @@ SnowyArk-Engine/
 │  │  ├─ Architecture.md
 │  │  └─ Decisions/
 │  │     ├─ FirstTriangle.md
-│  │     └─ VertexBuffers.md
+│  │     ├─ VertexBuffers.md
+│  │     ├─ UniformBuffers.md
+│  │     └─ TextureImages.md
 │  ├─ Scripts/
 │  ├─ CMakeLists.txt
 │  ├─ CMakePresets.json
@@ -68,7 +72,7 @@ SnowyArk-Engine/
 
 `Engine/` 包含 Runtime, Editor, Tools 以及引擎所需的资产, 测试和开发配置. `Samples/` 用于独立示例工程, 当前只有 `.gitkeep`, 尚无示例代码或构建目标.
 
-`Engine/Assets/` 保存源资产, Shader 源文件目录为 `Engine/Assets/Shaders/`. 编辑器专用资产有实际需求后再增加目录. `Engine/Tests/` 保存测试, `Engine/Scripts/` 保存开发脚本, `Engine/Docs/` 保存构建说明, 架构和设计决策, 入口为 [文档目录](README.md).
+`Engine/Assets/` 保存源资产, Shader 源文件目录为 `Engine/Assets/Shaders/`, 纹理目录为 `Engine/Assets/Textures/`. 编辑器专用资产有实际需求后再增加目录. `Engine/Tests/` 保存测试, `Engine/Scripts/` 保存开发脚本, `Engine/Docs/` 保存构建说明, 架构和设计决策, 入口为 [文档目录](README.md).
 
 ## 构建与依赖配置
 
@@ -83,7 +87,7 @@ SnowyArk-Engine/
 
 `Engine/CMake/` 保存编译选项, 警告和依赖配置辅助文件. 编译命令和 Rider 设置见 [构建与运行](Building.md), 源文件收集, 平台选择和编译选项的传递规则见 [CMake 维护](Building.md#cmake-维护).
 
-`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
+`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3` 和 `stb`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
 
 Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/` 目录, 依赖清单按实际需要添加. 各项目使用自己的 CMake 缓存, 仓库根目录不提供统一构建入口或 Preset.
 
@@ -98,10 +102,11 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 | `Core/` | 不依赖其他引擎模块的基础设施, 目前有日志, 可执行文件路径, 以及关闭时的 GPU 等待辅助 |
 | `Application/` | 运行时子系统的初始化, 每帧推进 (Tick), 关闭与资源释放. Tick 不等待窗口事件; BeginFrame 返回空指针时跳过 Render / EndFrame |
 | `Platform/` | 通用窗口接口, 含非阻塞 `PumpEvents` 和可阻塞的 `WaitEvents`. Windows 实现当前使用 GLFW, 不使用原生 Win32 窗口 |
-| `GAL/` | Graphics Abstract Layer. 公共头是抽象基类 (`GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALPipelineState`, `GALBuffer`, `GALResourceSet`), 由 `GALDevice::Create` 按 `GraphicsBackend` 创建; 管线描述声明资源布局 |
+| `GAL/` | Graphics Abstract Layer. 公共头是抽象基类 (`GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALPipelineState`, `GALBuffer`, `GALTexture`, `GALSampler`, `GALResourceSet`), 由 `GALDevice::Create` 按 `GraphicsBackend` 创建; 管线描述声明 Uniform 与采样纹理的资源布局 |
 | `GAL/Vulkan/` | GAL 的 Vulkan 后端, 唯一允许出现 `vk::*` 的目录 |
 | `Shader/` | 运行时读取 SPIR-V. `ShaderLibrary::Load` 在文件缺失, 大小为 0, 不是 4 字节倍数, 或超出 `size_t` / `streamsize` 可表示范围时返回 false. 源文件是 Slang, 由 CMake 调用 `slangc` 编译 |
-| `RenderPipeline/` | 上层帧级渲染管线. 管理矩形几何和每帧槽的 MVP 缓冲及资源集合, 只通过 GAL 虚接口录制; `RenderTransforms` 构造本 pass 的矩阵 |
+| `Image/` | 从原生文件路径解码 RGBA8 像素, 不依赖 GAL 或 Vulkan. stb_image 只在该模块内部使用 |
+| `RenderPipeline/` | 上层帧级渲染管线. 管理矩形几何, 共享的示例纹理与采样器, 以及每帧槽的 MVP 缓冲和资源集合, 只通过 GAL 虚接口录制; `RenderTransforms` 构造本 pass 的矩阵 |
 
 这些目录共同构建为 `SnowyArk` 静态库. 新模块先放入对应目录, 有独立构建需求时再拆分 target.
 
@@ -119,7 +124,7 @@ Editor 首版已经有窗口和索引矩形 pass. GUI 框架, 播放模式, `IAp
 
 GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Application` 只依赖抽象基类. 现在 `GALDevice::Create` 只实现 `GraphicsBackend::Vulkan`. 以后加 D3D 或 OpenGL 时新增 `GAL/<Api>/` 目录和工厂分支, 不改 Pass 录制代码. 不使用 CRTP, 也不把 `GALDevice` typedef 成某个后端. 延迟命令编码和 RHI 线程不在当前范围.
 
-录制对象命名为 `GALCommandBuffer`. fence, command pool, image view, descriptor pool 和缓冲上传留在 Vulkan 后端内部. 顶点缓冲的约定见 [顶点缓冲](Decisions/VertexBuffers.md), 资源布局, 帧槽与矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md).
+录制对象命名为 `GALCommandBuffer`. fence, command pool, image view, descriptor pool 和资源上传留在 Vulkan 后端内部. 顶点缓冲的约定见 [顶点缓冲](Decisions/VertexBuffers.md), 资源布局, 帧槽与矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md), 纹理上传, 采样器与采样绑定见 [纹理图像](Decisions/TextureImages.md).
 
 `GALDevice::BeginFrame` 返回非拥有的 `GALCommandBuffer*`, 有效期到本次 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或 `Shutdown`. 取图失败, 窗口为零, 或 swapchain 仍待重建时返回空指针; 上层只在非空时调用 `Render` / `EndFrame`. acquire 区分 Success, Suboptimal, OutOfDate. Suboptimal 完成本帧并消费 acquire semaphore, 把重建留到本帧呈现之后. OutOfDate 和零尺寸跳过本帧, 不 reset fence, 也不使用无效 image index. 重建请求在零尺寸期间保留, 窗口恢复后再创建. 新的 image 和 image view 创建成功后再写入成员, 避免只清掉 view 的半成品. 创建会传入 `oldSwapchain`, 失败时旧 swapchain 也可能已退役 (retired), 所以抛出后不能再当可绘制 swapchain 用, 只留给随后的清理.
 
@@ -130,7 +135,7 @@ GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Appl
 ## 依赖规则
 
 - `Core` 不依赖其他 SnowyArk 模块.
-- `RenderPipeline` 使用 `GAL` 的通用接口与 `Shader` 模块, 不直接依赖 `GAL/Vulkan` 后端.
+- `RenderPipeline` 使用 `GAL` 的通用接口及 `Shader` 和 `Image` 模块, 不直接依赖 `GAL/Vulkan` 后端.
 - Vulkan 类型只允许出现在 `Engine/Source/Runtime/GAL/Vulkan/`. `GALDevice.cpp` 是工厂, 可以 include 后端头文件以调用 `VulkanDevice::Create`, 但 `vk::*` 仍不应写进该文件.
 - 平台专用类型只允许出现在对应的平台实现目录.
 - `ShaderCompiler` 可以包含 `ShaderPackage.h`, 但不链接完整的 `SnowyArk` 运行时库.

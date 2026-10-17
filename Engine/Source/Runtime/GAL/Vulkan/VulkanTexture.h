@@ -1,0 +1,24 @@
+#pragma once
+
+#include <Runtime/GAL/GALTexture.h>
+#include <Runtime/GAL/Vulkan/VulkanInclude.h>
+
+namespace SnowyArk
+{
+
+class VulkanTexture final : public GALTexture
+{
+public:
+    /// Takes ownership of the uploaded image, allocation and default view; destroys view, image, then memory.
+    VulkanTexture(vk::raii::DeviceMemory memory, vk::raii::Image image, vk::raii::ImageView view, Extent2D extent, Format format);
+
+    vk::ImageView GetView() const;
+    vk::Device GetDevice() const;
+
+private:
+    vk::raii::DeviceMemory m_Memory;
+    vk::raii::Image m_Image;
+    vk::raii::ImageView m_View;
+};
+
+}

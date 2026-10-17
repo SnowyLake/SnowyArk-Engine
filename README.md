@@ -16,16 +16,16 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 
 ## 当前状态
 
-项目已能在编辑器窗口中绘制透视旋转的彩色矩形: 顶点和索引缓冲保存几何, 每个在途帧槽通过独立 Uniform 缓冲更新模型, 观察和投影矩阵. 支持窗口尺寸变化和最小化恢复. 窗口由 GLFW 创建, 渲染走 Vulkan 1.4 Dynamic Rendering, Shader 用 Slang 编成 SPIR-V. GAL 是虚函数形式的小型 RHI, 目前只有 Vulkan 后端, 支持 Uniform 资源布局和集合绑定. 还没有纹理采样, 编辑器 UI 或离线 ShaderCompiler.
+项目已能在编辑器窗口中绘制透视旋转的纹理矩形: 顶点和索引缓冲保存几何, 每个在途帧槽通过独立 Uniform 缓冲更新模型, 观察和投影矩阵. 支持窗口尺寸变化和最小化恢复. 窗口由 GLFW 创建, 渲染走 Vulkan 1.4 Dynamic Rendering, Shader 用 Slang 编成 SPIR-V. GAL 是虚函数形式的小型 RHI, 目前只有 Vulkan 后端, 支持 Uniform 与纹理资源绑定, RGBA8 sRGB 二维纹理上传和独立采样器. 示例从文件加载纹理, 通过 UV 在 fragment shader 中采样, 已覆盖 Vulkan 教程的 Texture mapping 章节. 编辑器 UI 和离线 ShaderCompiler 尚未实现.
 
-取图失败时跳过本帧, 最小化时等待窗口事件. 当前要求 surface 支持 `R8G8B8A8Srgb` 与 `SrgbNonlinear`. 窗口, GAL 和 Dynamic Rendering 的约定见 [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md). 几何上传见 [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md), 帧槽更新和资源绑定见 [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md).
+取图失败时跳过本帧, 最小化时等待窗口事件. 当前要求 surface 支持 `R8G8B8A8Srgb` 与 `SrgbNonlinear`. 窗口, GAL 和 Dynamic Rendering 的约定见 [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md). 几何上传见 [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md), 帧槽更新和资源绑定见 [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md), 文件解码, 上传与采样见 [纹理图像](Engine/Docs/Decisions/TextureImages.md).
 
 | 构建目标 | 当前内容 |
 | --- | --- |
-| `SnowyArk` | 引擎运行时静态库, 含窗口, GAL, Uniform 资源绑定与旋转矩形 pass |
-| `SnowyArkEditor` | 打开窗口并绘制透视旋转的彩色矩形 |
+| `SnowyArk` | 引擎运行时静态库, 含窗口, GAL, 图像解码与上传, Uniform / 纹理资源绑定和纹理矩形 pass |
+| `SnowyArkEditor` | 打开窗口并绘制透视旋转的纹理矩形 |
 | `SnowyArkShaderCompiler` | 离线 Shader 编译工具入口, 尚未实现编译功能 |
-| `SnowyArkTests` | 帧决策, 清理等待, 窗口尺寸, Shader 加载和矩阵回归; 可选 GPU 回归检查资源绑定与 16/32 位索引绘制, 见 [编译与测试](Engine/Docs/Building.md#编译与测试) |
+| `SnowyArkTests` | 帧决策, 清理等待, 窗口尺寸, Shader 加载, 图像解码和矩阵回归; 可选 GPU 回归检查上传, 采样器, 资源绑定与纹理绘制, 见 [编译与测试](Engine/Docs/Building.md#编译与测试) |
 
 ## 开始使用
 
@@ -44,6 +44,7 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 - [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md): GLFW, GAL 虚接口, Slang 和 Dynamic Rendering.
 - [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md): 设备内上传, 顶点布局, 索引矩形.
 - [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md): 资源布局, 描述符绑定, 帧槽同步与 MVP.
+- [纹理图像](Engine/Docs/Decisions/TextureImages.md): 文件解码, GAL 纹理与采样器, 上传, 资源绑定和 Shader 采样.
 - [AI 开发约定](AGENTS.md): AI 修改本项目时应遵循的代码, 构建和验证要求.
 
 ## 许可证

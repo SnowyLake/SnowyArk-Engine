@@ -38,8 +38,8 @@ public:
     virtual void SetPipeline(const GALPipelineState& pipelineState) = 0;
 
     /// Binds immutable set 0 resources for the currently bound creating pipeline; incompatible sets throw.
-    /// Set, pipeline and buffers must remain alive and uniform contents unchanged until GPU completion.
-    /// SetPipeline clears resource binding state; rebind before drawing a pipeline with uniforms.
+    /// Set, pipeline, buffers, textures and samplers must remain alive and uniform contents unchanged until GPU completion.
+    /// SetPipeline clears resource binding state; rebind before drawing a pipeline with resources.
     virtual void SetResourceSet(const GALResourceSet& resources) = 0;
 
     /// Sets the dynamic viewport.

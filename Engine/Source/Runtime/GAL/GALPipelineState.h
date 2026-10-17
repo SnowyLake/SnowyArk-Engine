@@ -15,9 +15,16 @@ enum class ShaderStages
     VertexAndFragment,
 };
 
-struct UniformBinding
+enum class ResourceType
+{
+    UniformBuffer,
+    SampledTexture,
+};
+
+struct ResourceBinding
 {
     uint32_t binding = 0;
+    ResourceType type = ResourceType::UniformBuffer;
     ShaderStages stages = ShaderStages::Vertex;
 };
 
@@ -53,8 +60,8 @@ struct GraphicsPipelineDesc
     std::span<const VertexBinding> vertexBindings;
     /// Borrowed for the duration of CreateGraphicsPipeline. Locations must match the vertex shader inputs.
     std::span<const VertexAttribute> vertexAttributes;
-    /// Set 0 uniform bindings, borrowed only during creation. Empty means no resource set is required.
-    std::span<const UniformBinding> uniformBindings;
+    /// Set 0 bindings, borrowed only during creation. Sampled textures are fragment-only; empty requires no resource set.
+    std::span<const ResourceBinding> resourceBindings;
     FrontFace frontFace = FrontFace::Clockwise;
 };
 

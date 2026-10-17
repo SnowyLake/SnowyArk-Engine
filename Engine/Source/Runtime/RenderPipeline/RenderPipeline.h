@@ -9,6 +9,8 @@
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/GALResourceSet.h>
+#include <Runtime/GAL/GALSampler.h>
+#include <Runtime/GAL/GALTexture.h>
 
 namespace SnowyArk
 {
@@ -26,7 +28,7 @@ public:
     RenderPipeline& operator=(const RenderPipeline&) = delete;
     ~RenderPipeline();
 
-    /// Creates the indexed rectangle pipeline, geometry, and independent uniform resources for each in-flight slot.
+    /// Creates the textured rectangle pipeline, geometry, sampling state, and independent uniform resources for each in-flight slot.
     /// Returns false without replacing live resources when already initialized. Call Shutdown after GPU completion before reinitializing.
     [[nodiscard]] bool Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain);
 
@@ -34,7 +36,7 @@ public:
     /// Both arguments are borrowed for this call only. No allocations or extra GPU waits occur here.
     void Render(GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain);
 
-    /// Releases pipeline and buffer resources. The creating device must still be alive, and GPU use must already have finished.
+    /// Releases pass resources. The creating device must still be alive, and GPU use must already have finished.
     void Shutdown();
 
 private:
@@ -47,13 +49,14 @@ private:
     {
         float position[2];
         float color[3];
+        float uv[2];
     };
 
     static constexpr Vertex k_Vertices[] {
-        { .position = { -0.5f, -0.5f }, .color = { 1.0f, 0.0f, 0.0f } },
-        { .position = { 0.5f, -0.5f }, .color = { 0.0f, 1.0f, 0.0f } },
-        { .position = { 0.5f, 0.5f }, .color = { 0.0f, 0.0f, 1.0f } },
-        { .position = { -0.5f, 0.5f }, .color = { 1.0f, 1.0f, 1.0f } },
+        { .position = { -0.5f, -0.5f }, .color = { 1.0f, 1.0f, 1.0f }, .uv = { 0.0f, 1.0f } },
+        { .position = { 0.5f, -0.5f }, .color = { 1.0f, 1.0f, 1.0f }, .uv = { 1.0f, 1.0f } },
+        { .position = { 0.5f, 0.5f }, .color = { 1.0f, 1.0f, 1.0f }, .uv = { 1.0f, 0.0f } },
+        { .position = { -0.5f, 0.5f }, .color = { 1.0f, 1.0f, 1.0f }, .uv = { 0.0f, 0.0f } },
     };
     static constexpr uint16_t k_Indices[] { 0, 1, 2, 2, 3, 0 };
     static constexpr VertexBinding k_VertexBindings[] {
@@ -62,11 +65,14 @@ private:
     static constexpr VertexAttribute k_VertexAttributes[] {
         { .location = 0, .binding = 0, .format = Format::R32G32Sfloat, .offset = offsetof(Vertex, position) },
         { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = offsetof(Vertex, color) },
+        { .location = 2, .binding = 0, .format = Format::R32G32Sfloat, .offset = offsetof(Vertex, uv) },
     };
 
     std::unique_ptr<GALPipelineState> m_Pipeline;
     std::unique_ptr<GALBuffer> m_VertexBuffer;
     std::unique_ptr<GALBuffer> m_IndexBuffer;
+    std::unique_ptr<GALTexture> m_Texture;
+    std::unique_ptr<GALSampler> m_Sampler;
     std::vector<FrameResources> m_Frames;
     std::chrono::steady_clock::time_point m_StartTime;
 };

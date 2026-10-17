@@ -12,12 +12,17 @@ class GALBuffer;
 class GALCommandBuffer;
 class GALPipelineState;
 class GALResourceSet;
+class GALSampler;
 class GALSwapChain;
+class GALTexture;
 class Window;
 struct BufferDesc;
+struct TextureDesc;
 struct GraphicsPipelineDesc;
 struct WindowNativeHandle;
 struct UniformBufferBinding;
+struct SamplerDesc;
+struct SampledTextureBinding;
 
 class GALDevice
 {
@@ -35,7 +40,7 @@ public:
     /// Creates a swapchain for the given window. `window` must remain alive for the lifetime of the returned swapchain.
     virtual std::unique_ptr<GALSwapChain> CreateSwapChain(const Window& window) = 0;
 
-    /// Creates a graphics pipeline. Shader code and all vertex/uniform layout spans are borrowed only for this call.
+    /// Creates a graphics pipeline. Shader code and all vertex/resource layout spans are borrowed only for this call.
     /// Invalid layouts or winding, missing shader code or entry names, and backend failures throw; shader/layout agreement remains the caller's responsibility.
     virtual std::unique_ptr<GALPipelineState> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
 
@@ -46,10 +51,20 @@ public:
     /// Invalid usage and backend failures throw. An upload failure requires application cleanup before any further rendering.
     virtual std::unique_ptr<GALBuffer> CreateBuffer(const BufferDesc& desc) = 0;
 
-    /// Creates immutable set 0 bindings matching every uniform binding of `pipeline` exactly once.
-    /// Requires same-device Uniform buffers, nonzero in-range sizes and device-aligned offsets. Invalid descriptions throw.
-    /// Pipeline and buffers are borrowed until set destruction; destroy the set after GPU completion and before those objects/device.
-    virtual std::unique_ptr<GALResourceSet> CreateResourceSet(const GALPipelineState& pipeline, std::span<const UniformBufferBinding> bindings) = 0;
+    /// Synchronously uploads a single-mip, single-layer RGBA8 sRGB 2D texture for fragment shader reads.
+    /// Initialization API; may block on earlier GPU work. Borrows initialData only for this call; invalid descriptions and backend failures throw.
+    /// Destroy the texture after GPU completion and before this device. Upload failure requires application cleanup before further rendering.
+    virtual std::unique_ptr<GALTexture> CreateTexture(const TextureDesc& desc) = 0;
+
+    /// Creates reusable normalized-coordinate sampling state for single-mip 2D textures. Invalid descriptions throw.
+    /// Anisotropy is clamped to hardware support; GetDesc reports the effective value. Destroy after GPU completion and before this device.
+    virtual std::unique_ptr<GALSampler> CreateSampler(const SamplerDesc& desc) = 0;
+
+    /// Creates immutable set 0 bindings matching every declared binding and type of `pipeline` exactly once.
+    /// Requires same-device resources, nonzero in-range Uniform sizes and device-aligned offsets. Invalid descriptions throw.
+    /// Pipeline, buffers, textures and samplers are borrowed until set destruction; destroy the set after GPU completion and before those objects/device.
+    virtual std::unique_ptr<GALResourceSet> CreateResourceSet(const GALPipelineState& pipeline, std::span<const UniformBufferBinding> uniforms,
+                                                              std::span<const SampledTextureBinding> textures = {}) = 0;
 
     /// Returns the fixed number of in-flight slots for allocating independently writable per-frame resources.
     virtual uint32_t GetFrameCount() const = 0;

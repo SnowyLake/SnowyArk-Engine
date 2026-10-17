@@ -24,7 +24,10 @@
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/GALResourceSet.h>
+#include <Runtime/GAL/GALSampler.h>
 #include <Runtime/GAL/GALSwapChain.h>
+#include <Runtime/GAL/GALTexture.h>
+#include <Runtime/Image/ImageData.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/RenderPipeline/RenderPipeline.h>
 #include <Runtime/RenderPipeline/RenderTransforms.h>
@@ -68,6 +71,8 @@ public:
 
     /// Checks the pass's row-major transform convention, camera, aspect ratio, and zero-to-one depth.
     static void RunTransformChecks();
+
+    static void RunImageChecks();
 
     /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.
     template <typename Operation> static void RequireThrows(Operation operation, const char* name)
@@ -191,7 +196,7 @@ void TestRunner::RunGpuChecks()
     }
     auto swapChain = device->CreateSwapChain(window);
     ShaderLibrary shaders;
-    if (!shaders.Load("Passes/Triangle.spv"))
+    if (!shaders.Load("Passes/Triangle.spv") || !shaders.Load("Passes/TextureProbe.spv"))
     {
         Require(false, "GPU test shader load");
         return;
@@ -199,8 +204,17 @@ void TestRunner::RunGpuChecks()
     RenderPipeline renderPipeline;
     std::unique_ptr<GALBuffer> vertexBuffer;
     std::unique_ptr<GALBuffer> indexBuffer;
+    std::unique_ptr<GALTexture> texture;
+    std::unique_ptr<GALTexture> narrow;
+    std::unique_ptr<GALTexture> single;
+    std::unique_ptr<GALSampler> sampler;
+    std::unique_ptr<GALSampler> nearest;
+    std::unique_ptr<GALSampler> mixedFilter;
+    std::unique_ptr<GALSampler> anisotropic;
     std::unique_ptr<GALPipelineState> pipeline;
     std::unique_ptr<GALPipelineState> otherPipeline;
+    std::unique_ptr<GALPipelineState> texturePipeline;
+    std::unique_ptr<GALResourceSet> textureResources;
     std::vector<std::unique_ptr<GALBuffer>> uniformBuffers;
     std::vector<std::unique_ptr<GALResourceSet>> resourceSets;
     GpuCleanupWait cleanup { *device };
@@ -212,7 +226,44 @@ void TestRunner::RunGpuChecks()
     }
     Require(!renderPipeline.Initialize(*device, shaders, *swapChain), "Repeated initialization preserves live resources");
 
-    constexpr float vertices[] { -0.5f, -0.5f, 1, 0, 0, 0.5f, -0.5f, 0, 1, 0, 0, 0.5f, 0, 0, 1 };
+    const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/Checker.png");
+    const TextureDesc textureDesc { .extent = { image.width, image.height }, .initialData = image.pixels };
+    texture = device->CreateTexture(textureDesc);
+    Require(texture != nullptr && texture->GetExtent().width == image.width && texture->GetExtent().height == image.height && texture->GetFormat() == Format::R8G8B8A8Srgb,
+            "Texture preserves its extent and format after synchronous upload");
+    RequireThrows([&] { device->CreateTexture({ .extent = { 0, image.height }, .initialData = image.pixels }); }, "Zero texture width is rejected");
+    RequireThrows([&] { device->CreateTexture({ .extent = { image.width, 0 }, .initialData = image.pixels }); }, "Zero texture height is rejected");
+    RequireThrows([&] { device->CreateTexture({ .extent = { UINT32_MAX, UINT32_MAX }, .initialData = image.pixels }); }, "Oversized texture extent is rejected before size multiplication");
+    RequireThrows([&] { device->CreateTexture({ .extent = textureDesc.extent, .format = Format::Unknown, .initialData = image.pixels }); }, "Unknown texture format is rejected");
+    RequireThrows([&] { device->CreateTexture({ .extent = textureDesc.extent, .format = Format::R32G32Sfloat, .initialData = image.pixels }); }, "Unsupported texture format is rejected");
+    RequireThrows([&] { device->CreateTexture({ .extent = textureDesc.extent }); }, "Empty texture data is rejected");
+    RequireThrows([&] { device->CreateTexture({ .extent = textureDesc.extent, .initialData = std::span(image.pixels).first(image.pixels.size() - 1) }); }, "Short texture data is rejected");
+    RequireThrows([&] { device->CreateTexture({ .extent = { 1, 1 }, .initialData = image.pixels }); }, "Excess texture data is rejected");
+    // An odd-width, non-square upload exercises tightly packed rows without implicit row padding.
+    narrow = device->CreateTexture({ .extent = { 3, 2 }, .initialData = std::span(image.pixels).first(24) });
+    single = device->CreateTexture({ .extent = { 1, 1 }, .initialData = std::span(image.pixels).first(4) });
+    Require(narrow != nullptr && single != nullptr, "Odd-width and single-pixel uploads complete");
+
+    sampler = device->CreateSampler({});
+    Require(sampler != nullptr && sampler->GetDesc().maxAnisotropy == 1.0f && sampler->GetDesc().minFilter == Filter::Linear && sampler->GetDesc().addressU == SamplerAddressMode::Repeat,
+            "Default sampler uses linear repeat without anisotropy");
+    nearest = device->CreateSampler({ .minFilter = Filter::Nearest, .magFilter = Filter::Nearest, .addressU = SamplerAddressMode::ClampToEdge, .addressV = SamplerAddressMode::ClampToEdge });
+    Require(nearest != nullptr && nearest->GetDesc().magFilter == Filter::Nearest && nearest->GetDesc().addressV == SamplerAddressMode::ClampToEdge, "Nearest clamp sampler is supported");
+    mixedFilter = device->CreateSampler({ .minFilter = Filter::Nearest, .magFilter = Filter::Linear, .addressV = SamplerAddressMode::ClampToEdge });
+    Require(mixedFilter != nullptr && mixedFilter->GetDesc().minFilter == Filter::Nearest && mixedFilter->GetDesc().magFilter == Filter::Linear, "Min and mag filters are independent");
+    anisotropic = device->CreateSampler({ .maxAnisotropy = (std::numeric_limits<float>::max)() });
+    Require(anisotropic != nullptr && std::isfinite(anisotropic->GetDesc().maxAnisotropy) && anisotropic->GetDesc().maxAnisotropy >= 1.0f &&
+                anisotropic->GetDesc().maxAnisotropy < (std::numeric_limits<float>::max)(),
+            "Anisotropy is clamped to hardware support");
+    RequireThrows([&] { device->CreateSampler({ .minFilter = static_cast<Filter>(-1) }); }, "Invalid min filter is rejected");
+    RequireThrows([&] { device->CreateSampler({ .magFilter = static_cast<Filter>(-1) }); }, "Invalid mag filter is rejected");
+    RequireThrows([&] { device->CreateSampler({ .addressU = static_cast<SamplerAddressMode>(-1) }); }, "Invalid U address mode is rejected");
+    RequireThrows([&] { device->CreateSampler({ .addressV = static_cast<SamplerAddressMode>(-1) }); }, "Invalid V address mode is rejected");
+    RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = 0.5f }); }, "Anisotropy below one is rejected");
+    RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = std::numeric_limits<float>::infinity() }); }, "Infinite anisotropy is rejected");
+    RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = std::numeric_limits<float>::quiet_NaN() }); }, "NaN anisotropy is rejected");
+
+    constexpr float vertices[] { -0.5f, -0.5f, 1, 1, 1, 0, 2, 0.5f, -0.5f, 1, 1, 1, 2, 2, 0, 0.5f, 1, 1, 1, 1, 0 };
     constexpr uint32_t indices[] { 0, 1, 2 };
     const auto vertexBytes = std::as_bytes(std::span { vertices });
     vertexBuffer = device->CreateBuffer({ .usage = BufferUsage::Vertex, .initialData = vertexBytes });
@@ -225,8 +276,12 @@ void TestRunner::RunGpuChecks()
     RequireThrows([&] { device->CreateBuffer({ .usage = BufferUsage::Uniform, .size = UINT64_MAX }); }, "Oversized uniform buffer is rejected");
     RequireThrows([&] { device->CreateBuffer({ .usage = BufferUsage::Uniform, .initialData = vertexBytes, .size = 1 }); }, "Oversized initial uniform data is rejected");
 
-    VertexBinding bindings[] { { .binding = 0, .stride = 20 }, { .binding = 0, .stride = 20 } };
-    VertexAttribute attributes[] { { .location = 0, .binding = 0, .format = Format::R32G32Sfloat }, { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = 8 } };
+    VertexBinding bindings[] { { .binding = 0, .stride = 28 }, { .binding = 0, .stride = 28 } };
+    VertexAttribute attributes[] {
+        { .location = 0, .binding = 0, .format = Format::R32G32Sfloat },
+        { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = 8 },
+        { .location = 2, .binding = 0, .format = Format::R32G32Sfloat, .offset = 20 },
+    };
     GraphicsPipelineDesc desc { .shaderSpirv = shaders.GetSpirv("Passes/Triangle.spv"), .colorFormat = swapChain->GetColorFormat(), .vertexBindings = bindings, .vertexAttributes = attributes };
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Duplicate vertex bindings are rejected");
     desc.vertexBindings = std::span { bindings }.first(1);
@@ -238,18 +293,56 @@ void TestRunner::RunGpuChecks()
     attributes[1].binding = 0;
     bindings[0].stride = UINT32_MAX;
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Unsupported stride is rejected");
-    bindings[0].stride = 20;
-    UniformBinding uniformLayout[] { { .binding = 0 }, { .binding = 0 } };
-    desc.uniformBindings = uniformLayout;
+    bindings[0].stride = 28;
+    ResourceBinding resourceLayout[] { { .binding = 0 }, { .binding = 0 }, { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment } };
+    desc.resourceBindings = resourceLayout;
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Duplicate uniform bindings are rejected");
-    desc.uniformBindings = std::span { uniformLayout }.first(1);
-    uniformLayout[0].stages = static_cast<ShaderStages>(-1);
+    resourceLayout[1] = resourceLayout[2];
+    desc.resourceBindings = std::span { resourceLayout }.first(2);
+    resourceLayout[0].stages = static_cast<ShaderStages>(-1);
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Invalid shader stages are rejected");
-    uniformLayout[0].stages = ShaderStages::Vertex;
+    resourceLayout[0].stages = ShaderStages::Vertex;
+    resourceLayout[1].binding = 0;
+    RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Bindings cannot share a number across resource types");
+    resourceLayout[1].binding = 1;
+    resourceLayout[1].type = static_cast<ResourceType>(-1);
+    RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Invalid resource type is rejected");
+    resourceLayout[1].type = ResourceType::SampledTexture;
+    resourceLayout[1].stages = ShaderStages::Vertex;
+    RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Vertex texture reads are rejected by the upload contract");
+    resourceLayout[1].stages = ShaderStages::VertexAndFragment;
+    RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Combined stage texture reads are rejected by the upload contract");
+    resourceLayout[1].stages = ShaderStages::Fragment;
     pipeline = device->CreateGraphicsPipeline(desc);
-    uniformLayout[1] = { .binding = 7, .stages = ShaderStages::Fragment };
-    desc.uniformBindings = uniformLayout;
+    resourceLayout[2] = { .binding = 7, .stages = ShaderStages::Fragment };
+    desc.resourceBindings = resourceLayout;
     otherPipeline = device->CreateGraphicsPipeline(desc);
+    SampledTextureBinding textureEntry { .binding = 1, .texture = texture.get(), .sampler = sampler.get() };
+    const auto textureEntries = std::span { &textureEntry, 1 };
+    desc.shaderSpirv = shaders.GetSpirv("Passes/TextureProbe.spv");
+    ResourceBinding textureLayout[] {
+        { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment },
+        { .binding = 7, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment },
+    };
+    desc.resourceBindings = textureLayout;
+    texturePipeline = device->CreateGraphicsPipeline(desc);
+    SampledTextureBinding texturePair[] { textureEntry, textureEntry };
+    RequireThrows([&] { device->CreateResourceSet(*texturePipeline, {}, texturePair); }, "Duplicate textures cannot hide a missing binding");
+    texturePair[0] = { .binding = 7, .texture = single.get(), .sampler = anisotropic.get() };
+    texturePair[1].sampler = nearest.get();
+    textureResources = device->CreateResourceSet(*texturePipeline, {}, texturePair);
+    Require(textureResources != nullptr, "Texture-only sets support unordered bindings and reusable samplers");
+    {
+        auto foreignDevice = GALDevice::Create(GraphicsBackend::Vulkan);
+        Require(foreignDevice->Initialize(window.GetNativeHandle(), window.GetInstanceExtensions()), "Second device initializes for resource ownership checks");
+        auto foreignTexture = foreignDevice->CreateTexture(textureDesc);
+        auto foreignSampler = foreignDevice->CreateSampler({});
+        texturePair[0].texture = foreignTexture.get();
+        RequireThrows([&] { device->CreateResourceSet(*texturePipeline, {}, texturePair); }, "Foreign texture is rejected");
+        texturePair[0].texture = texture.get();
+        texturePair[0].sampler = foreignSampler.get();
+        RequireThrows([&] { device->CreateResourceSet(*texturePipeline, {}, texturePair); }, "Foreign sampler is rejected");
+    }
     Require(device->GetFrameCount() > 0, "Device exposes in-flight slots");
     for (uint32_t index = 0; index < device->GetFrameCount(); ++index)
     {
@@ -261,28 +354,44 @@ void TestRunner::RunGpuChecks()
         buffer.Write({}, buffer.GetSize());
         UniformBufferBinding entry { .binding = 0, .buffer = &buffer, .size = sizeof(RenderTransforms) };
         const auto entries = std::span { &entry, 1 };
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, {}); }, "Missing uniform binding is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, {}, textureEntries); }, "Missing uniform binding is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Missing sampled texture is rejected");
         entry.buffer = nullptr;
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Null uniform buffer is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Null uniform buffer is rejected");
         entry.buffer = vertexBuffer.get();
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Vertex usage in a uniform set is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Vertex usage in a uniform set is rejected");
         entry.buffer = &buffer;
         entry.binding = 1;
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Unknown uniform binding is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Unknown uniform binding is rejected");
         entry.binding = 0;
         entry.offset = 1;
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Misaligned or out-of-range uniform offset is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Misaligned or out-of-range uniform offset is rejected");
         entry.offset = 0;
         entry.size = 0;
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Zero descriptor range is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Zero descriptor range is rejected");
         entry.size = UINT64_MAX;
-        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries); }, "Overflowing descriptor range is rejected");
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Overflowing descriptor range is rejected");
         entry.size = sizeof(RenderTransforms);
-        resourceSets.push_back(device->CreateResourceSet(*pipeline, entries));
+        textureEntry.texture = nullptr;
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Null texture is rejected");
+        textureEntry.texture = texture.get();
+        textureEntry.sampler = nullptr;
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Null sampler is rejected");
+        textureEntry.sampler = sampler.get();
+        textureEntry.binding = 0;
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Texture cannot occupy a uniform binding");
+        textureEntry.binding = 8;
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Unknown texture binding is rejected");
+        textureEntry.binding = 1;
+        entry.binding = 1;
+        RequireThrows([&] { device->CreateResourceSet(*pipeline, entries, textureEntries); }, "Uniform cannot occupy a texture binding");
+        entry.binding = 0;
+        textureEntry.sampler = index % 2 == 0 ? sampler.get() : mixedFilter.get();
+        resourceSets.push_back(device->CreateResourceSet(*pipeline, entries, textureEntries));
         UniformBufferBinding multiple[] { entry, entry };
-        RequireThrows([&] { device->CreateResourceSet(*otherPipeline, multiple); }, "Duplicate resources cannot hide a missing binding");
+        RequireThrows([&] { device->CreateResourceSet(*otherPipeline, multiple, textureEntries); }, "Duplicate resources cannot hide a missing binding");
         multiple[0].binding = 7;
-        const auto multipleSet = device->CreateResourceSet(*otherPipeline, multiple);
+        const auto multipleSet = device->CreateResourceSet(*otherPipeline, multiple, textureEntries);
         Require(multipleSet != nullptr, "Resource entries can use arbitrary binding order and shader stages");
     }
 
@@ -330,8 +439,20 @@ void TestRunner::RunGpuChecks()
             const auto extent = swapChain->GetExtent();
             commandBuffer->TransitionToColorTarget();
             commandBuffer->BeginRendering({ .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1 });
-            commandBuffer->SetPipeline(*pipeline);
-            commandBuffer->SetResourceSet(*resourceSets.at(slot));
+            if (rendered % device->GetFrameCount() == 0)
+            {
+                commandBuffer->SetPipeline(*texturePipeline);
+                RequireThrows([&] { commandBuffer->Draw(3, 1); }, "Texture-only draw requires a resource set");
+                commandBuffer->SetResourceSet(*textureResources);
+                commandBuffer->SetPipeline(*texturePipeline);
+                RequireThrows([&] { commandBuffer->Draw(3, 1); }, "Pipeline rebinding clears texture-only state");
+                commandBuffer->SetResourceSet(*textureResources);
+            }
+            else
+            {
+                commandBuffer->SetPipeline(*pipeline);
+                commandBuffer->SetResourceSet(*resourceSets.at(slot));
+            }
             commandBuffer->SetViewport({ .width = static_cast<float>(extent.width), .height = static_cast<float>(extent.height) });
             commandBuffer->SetScissor({ .width = extent.width, .height = extent.height });
             commandBuffer->SetVertexBuffer(*vertexBuffer);
@@ -349,6 +470,7 @@ void TestRunner::RunGpuChecks()
     }
     Require(rendered == 8, "UInt16 and UInt32 draws survive frame-slot reuse and swapchain recreation");
     device->WaitIdle();
+    textureResources.reset();
     renderPipeline.Shutdown();
     Require(renderPipeline.Initialize(*device, shaders, *swapChain), "Render pipeline reinitializes after shutdown");
 }
@@ -372,6 +494,47 @@ void TestRunner::RunTransformChecks()
     RequireThrows([] { RenderTransforms::Create(0, { 0, 400 }); }, "Zero extent rejected before projection division");
     RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::infinity(), { 400, 400 }); }, "Non-finite animation time rejected");
 }
+
+void TestRunner::RunImageChecks()
+{
+    const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/Checker.png");
+    Require(image.width == 4 && image.height == 4 && image.pixels.size() == 64, "RGB PNG decodes to tightly packed RGBA8");
+    if (image.pixels.size() == 64)
+    {
+        constexpr uint8_t colors[][4] { { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 }, { 255, 255, 255, 255 } };
+        for (std::size_t pixel = 0; pixel < 16; ++pixel)
+        {
+            const auto& color = colors[((pixel / 4) % 2) * 2 + pixel % 2];
+            for (std::size_t channel = 0; channel < 4; ++channel)
+            {
+                Require(std::to_integer<uint8_t>(image.pixels[pixel * 4 + channel]) == color[channel], "PNG channel order, opaque alpha, and top-first rows match the fixture");
+            }
+        }
+    }
+    ShaderProbeDir probe;
+    Require(CreateUniqueProbeDir(probe), "Exclusive image probe directory can be created");
+    if (probe.directory.empty())
+    {
+        return;
+    }
+    RequireThrows([&] { ImageData::Load(probe.directory / "missing.png"); }, "Missing image throws");
+    Require(WriteShaderFile(probe.directory / "empty.png", 0), "Empty image probe can be written");
+    RequireThrows([&] { ImageData::Load(probe.directory / "empty.png"); }, "Empty image throws");
+    Require(WriteShaderFile(probe.directory / "corrupt.png", 32), "Corrupt image probe can be written");
+    RequireThrows([&] { ImageData::Load(probe.directory / "corrupt.png"); }, "Undecodable image throws");
+    constexpr uint8_t tga[] {
+        0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 32, 0x28, 3, 2, 1, 4, 30, 20, 10, 40,
+    };
+    const auto alphaPath = probe.directory / L"\u56FE\u50CF.tga";
+    {
+        std::ofstream file(alphaPath, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(tga), sizeof(tga));
+        Require(static_cast<bool>(file), "RGBA image with a native Unicode path can be written");
+    }
+    const auto alphaImage = ImageData::Load(alphaPath);
+    const std::vector<std::byte> expected { std::byte { 1 }, std::byte { 2 }, std::byte { 3 }, std::byte { 4 }, std::byte { 10 }, std::byte { 20 }, std::byte { 30 }, std::byte { 40 } };
+    Require(alphaImage.width == 2 && alphaImage.height == 1 && alphaImage.pixels == expected, "Native path loading preserves RGBA pixels and source alpha");
+}
 }
 
 /// Runs the SnowyArk test executable.
@@ -380,6 +543,7 @@ int main(const int argc, char* argv[])
     using namespace SnowyArk;
 
     TestRunner::RunTransformChecks();
+    TestRunner::RunImageChecks();
 
     if (argc == 2 && std::string_view(argv[1]) == "--gpu")
     {

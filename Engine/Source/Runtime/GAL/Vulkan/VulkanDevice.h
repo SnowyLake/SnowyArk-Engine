@@ -26,7 +26,9 @@ public:
     std::unique_ptr<GALSwapChain> CreateSwapChain(const Window& window) override;
     std::unique_ptr<GALPipelineState> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
     std::unique_ptr<GALBuffer> CreateBuffer(const BufferDesc& desc) override;
-    std::unique_ptr<GALResourceSet> CreateResourceSet(const GALPipelineState& pipeline, std::span<const UniformBufferBinding> bindings) override;
+    std::unique_ptr<GALTexture> CreateTexture(const TextureDesc& desc) override;
+    std::unique_ptr<GALSampler> CreateSampler(const SamplerDesc& desc) override;
+    std::unique_ptr<GALResourceSet> CreateResourceSet(const GALPipelineState& pipeline, std::span<const UniformBufferBinding> uniforms, std::span<const SampledTextureBinding> textures = {}) override;
     uint32_t GetFrameCount() const override;
     GALCommandBuffer* BeginFrame(GALSwapChain& swapChain) override;
     void EndFrame(GALSwapChain& swapChain) override;
@@ -48,7 +50,7 @@ private:
     /// Creates the logical device and graphics/present queues.
     void CreateLogicalDevice();
 
-    /// Creates the per-frame command pool and the transient pool used for buffer uploads.
+    /// Creates the per-frame command pool and the transient pool used for resource uploads.
     void CreateCommandPool();
 
     /// Allocates per-frame command buffers, acquire semaphores, and in-flight fences.
@@ -85,6 +87,17 @@ private:
 
     /// Copies `size` bytes, makes transfer writes visible to `dstStage`, and waits for the upload fence; failed waits drain the device before unwinding.
     void CopyBuffer(vk::Buffer source, vk::Buffer destination, vk::DeviceSize size, vk::PipelineStageFlags2 dstStage, vk::AccessFlags2 dstAccess);
+
+    /// Begins a transient, primary command buffer for synchronous initialization uploads.
+    vk::raii::CommandBuffer BeginUpload();
+
+    /// Submits and waits on a fence; keeps upload resources alive through the fault-path device wait.
+    void EndUpload(const vk::raii::CommandBuffer& commandBuffer);
+
+    /// Records the two supported whole-color-image transitions used by texture initialization.
+    static void TransitionImageLayout(const vk::raii::CommandBuffer& commandBuffer, vk::Image image, vk::ImageLayout oldLayout, vk::ImageLayout newLayout);
+
+    static void CopyBufferToImage(const vk::raii::CommandBuffer& commandBuffer, vk::Buffer source, vk::Image destination, Extent2D extent);
 
     static constexpr uint32_t k_MaxFramesInFlight = 2;
 

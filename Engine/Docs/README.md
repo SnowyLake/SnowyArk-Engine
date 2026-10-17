@@ -16,6 +16,7 @@
 | 第一个三角形的窗口, GAL 和 Shader 决策 | [第一个三角形相关决策](Decisions/FirstTriangle.md) |
 | 顶点缓冲, 索引缓冲和矩形示例 | [顶点缓冲](Decisions/VertexBuffers.md) |
 | Uniform 缓冲, 资源集合, 帧槽与 MVP | [Uniform 缓冲](Decisions/UniformBuffers.md) |
+| 图像解码, GAL 纹理与采样器, 上传和 Shader 采样 | [纹理图像](Decisions/TextureImages.md) |
 | AI 修改代码, 验证结果和维护文档的要求 | [开发约定](../../AGENTS.md) |
 
 第一次接触项目时, 先阅读项目介绍, 再按构建文档配置环境. 修改代码前, 查看工程结构中对应模块的职责.

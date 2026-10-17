@@ -1,10 +1,12 @@
 #include <Runtime/GAL/Vulkan/VulkanDevice.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -16,10 +18,13 @@
 #include <Runtime/GAL/FrameBegin.h>
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GALTexture.h>
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanPipelineState.h>
 #include <Runtime/GAL/Vulkan/VulkanResourceSet.h>
+#include <Runtime/GAL/Vulkan/VulkanSampler.h>
 #include <Runtime/GAL/Vulkan/VulkanSwapChain.h>
+#include <Runtime/GAL/Vulkan/VulkanTexture.h>
 #include <Runtime/GAL/Vulkan/VulkanUtils.h>
 #include <Runtime/Platform/Window.h>
 
@@ -153,11 +158,27 @@ std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const Gra
     std::vector<vk::DescriptorSetLayoutBinding> resourceBindings;
     uint32_t vertexUniforms = 0;
     uint32_t fragmentUniforms = 0;
-    for (const auto& binding : desc.uniformBindings)
+    uint32_t fragmentTextures = 0;
+    for (const auto& binding : desc.resourceBindings)
     {
         if (std::ranges::any_of(resourceBindings, [&](const auto& other) { return other.binding == binding.binding; }))
         {
-            Log::Fatal("Duplicate uniform binding.");
+            Log::Fatal("Duplicate resource binding.");
+        }
+        if (binding.type == ResourceType::SampledTexture)
+        {
+            if (binding.stages != ShaderStages::Fragment)
+            {
+                Log::Fatal("Sampled textures currently support only fragment shader reads.");
+            }
+            ++fragmentTextures;
+            resourceBindings.push_back(
+                { .binding = binding.binding, .descriptorType = vk::DescriptorType::eCombinedImageSampler, .descriptorCount = 1, .stageFlags = vk::ShaderStageFlagBits::eFragment });
+            continue;
+        }
+        if (binding.type != ResourceType::UniformBuffer)
+        {
+            Log::Fatal("Unsupported resource type.");
         }
         vk::ShaderStageFlags visibility;
         switch (binding.stages)
@@ -180,10 +201,12 @@ std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const Gra
         }
         resourceBindings.push_back({ .binding = binding.binding, .descriptorType = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1, .stageFlags = visibility });
     }
-    if (resourceBindings.size() > limits.maxDescriptorSetUniformBuffers || vertexUniforms > limits.maxPerStageDescriptorUniformBuffers ||
-        fragmentUniforms > limits.maxPerStageDescriptorUniformBuffers || vertexUniforms > limits.maxPerStageResources || fragmentUniforms > limits.maxPerStageResources)
+    if (desc.resourceBindings.size() - fragmentTextures > limits.maxDescriptorSetUniformBuffers || vertexUniforms > limits.maxPerStageDescriptorUniformBuffers ||
+        fragmentUniforms > limits.maxPerStageDescriptorUniformBuffers || fragmentTextures > limits.maxDescriptorSetSampledImages || fragmentTextures > limits.maxDescriptorSetSamplers ||
+        fragmentTextures > limits.maxPerStageDescriptorSampledImages || fragmentTextures > limits.maxPerStageDescriptorSamplers || vertexUniforms > limits.maxPerStageResources ||
+        static_cast<uint64_t>(fragmentUniforms) + fragmentTextures > limits.maxPerStageResources)
     {
-        Log::Fatal("Uniform layout exceeds device descriptor limits.");
+        Log::Fatal("Resource layout exceeds device descriptor limits.");
     }
     vk::raii::DescriptorSetLayout resourceLayout = nullptr;
     if (!resourceBindings.empty())
@@ -219,7 +242,7 @@ std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const Gra
 
     vk::raii::Pipeline pipeline(m_Device, nullptr, pipelineInfo);
     return std::make_unique<VulkanPipelineState>(std::move(resourceLayout), std::move(pipelineLayout), std::move(pipeline),
-                                                 std::vector<UniformBinding>(desc.uniformBindings.begin(), desc.uniformBindings.end()));
+                                                 std::vector<ResourceBinding>(desc.resourceBindings.begin(), desc.resourceBindings.end()));
 }
 
 std::unique_ptr<GALBuffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
@@ -271,40 +294,168 @@ std::unique_ptr<GALBuffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
     return std::make_unique<VulkanBuffer>(std::move(deviceBuffer.memory), std::move(deviceBuffer.buffer), size, desc.usage);
 }
 
-std::unique_ptr<GALResourceSet> VulkanDevice::CreateResourceSet(const GALPipelineState& pipeline, const std::span<const UniformBufferBinding> bindings)
+std::unique_ptr<GALTexture> VulkanDevice::CreateTexture(const TextureDesc& desc)
+{
+    const auto extent = desc.extent;
+    const auto maxDimension = m_PhysicalDevice.getProperties().limits.maxImageDimension2D;
+    if (desc.format != Format::R8G8B8A8Srgb || extent.width == 0 || extent.height == 0 || extent.width > maxDimension || extent.height > maxDimension)
+    {
+        Log::Fatal("Texture requires RGBA8 sRGB format and a nonzero 2D extent within device limits.");
+    }
+    const uint64_t texelCount = static_cast<uint64_t>(extent.width) * extent.height;
+    if (texelCount > (std::numeric_limits<std::size_t>::max)() / 4 || desc.initialData.size_bytes() != texelCount * 4)
+    {
+        Log::Fatal("Texture initial data must contain exactly width * height * 4 bytes.");
+    }
+    const auto format = VulkanUtils::ToVkFormat(desc.format);
+    if (!(m_PhysicalDevice.getFormatProperties(format).optimalTilingFeatures & vk::FormatFeatureFlagBits::eSampledImageFilterLinear))
+    {
+        Log::Fatal("Texture format must support linear filtering with optimal tiling.");
+    }
+    constexpr auto usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
+    const auto properties = m_PhysicalDevice.getImageFormatProperties(format, vk::ImageType::e2D, vk::ImageTiling::eOptimal, usage, {});
+    if (extent.width > properties.maxExtent.width || extent.height > properties.maxExtent.height)
+    {
+        Log::Fatal("Texture extent exceeds the supported extent for this image format and usage.");
+    }
+
+    const vk::DeviceSize size = desc.initialData.size_bytes();
+    auto staging = CreateAllocatedBuffer(size, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+    void* const mapped = staging.memory.mapMemory(0, size);
+    std::memcpy(mapped, desc.initialData.data(), desc.initialData.size_bytes());
+    staging.memory.unmapMemory();
+
+    // Declare memory first so every failure path destroys the bound image before its allocation.
+    vk::raii::DeviceMemory memory = nullptr;
+    const vk::ImageCreateInfo imageInfo {
+        .imageType = vk::ImageType::e2D,
+        .format = format,
+        .extent = { extent.width, extent.height, 1 },
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = vk::SampleCountFlagBits::e1,
+        .tiling = vk::ImageTiling::eOptimal,
+        .usage = usage,
+        .sharingMode = vk::SharingMode::eExclusive,
+        .initialLayout = vk::ImageLayout::eUndefined,
+    };
+    vk::raii::Image image(m_Device, imageInfo);
+    const auto requirements = image.getMemoryRequirements();
+    // shortcut: one allocation per texture; use suballocation when resource counts require it.
+    memory = vk::raii::DeviceMemory(m_Device, vk::MemoryAllocateInfo {
+                                                  .allocationSize = requirements.size,
+                                                  .memoryTypeIndex = FindMemoryType(requirements.memoryTypeBits, vk::MemoryPropertyFlagBits::eDeviceLocal),
+                                              });
+    image.bindMemory(*memory, 0);
+    const vk::ImageViewCreateInfo viewInfo {
+        .image = *image,
+        .viewType = vk::ImageViewType::e2D,
+        .format = format,
+        .subresourceRange = { .aspectMask = vk::ImageAspectFlagBits::eColor, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1 },
+    };
+    vk::raii::ImageView view(m_Device, viewInfo);
+
+    auto commandBuffer = BeginUpload();
+    TransitionImageLayout(commandBuffer, *image, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+    CopyBufferToImage(commandBuffer, *staging.buffer, *image, extent);
+    TransitionImageLayout(commandBuffer, *image, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
+    EndUpload(commandBuffer);
+    return std::make_unique<VulkanTexture>(std::move(memory), std::move(image), std::move(view), extent, desc.format);
+}
+
+std::unique_ptr<GALSampler> VulkanDevice::CreateSampler(const SamplerDesc& desc)
+{
+    if ((desc.minFilter != Filter::Nearest && desc.minFilter != Filter::Linear) || (desc.magFilter != Filter::Nearest && desc.magFilter != Filter::Linear) ||
+        (desc.addressU != SamplerAddressMode::Repeat && desc.addressU != SamplerAddressMode::ClampToEdge) ||
+        (desc.addressV != SamplerAddressMode::Repeat && desc.addressV != SamplerAddressMode::ClampToEdge) || !std::isfinite(desc.maxAnisotropy) || desc.maxAnisotropy < 1.0f)
+    {
+        Log::Fatal("Invalid sampler filter, address mode or anisotropy.");
+    }
+    auto effective = desc;
+    effective.maxAnisotropy = m_PhysicalDevice.getFeatures().samplerAnisotropy ? std::min(desc.maxAnisotropy, m_PhysicalDevice.getProperties().limits.maxSamplerAnisotropy) : 1.0f;
+    const vk::SamplerCreateInfo samplerInfo {
+        .magFilter = desc.magFilter == Filter::Linear ? vk::Filter::eLinear : vk::Filter::eNearest,
+        .minFilter = desc.minFilter == Filter::Linear ? vk::Filter::eLinear : vk::Filter::eNearest,
+        .mipmapMode = vk::SamplerMipmapMode::eNearest,
+        .addressModeU = desc.addressU == SamplerAddressMode::Repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
+        .addressModeV = desc.addressV == SamplerAddressMode::Repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
+        .addressModeW = vk::SamplerAddressMode::eRepeat,
+        .anisotropyEnable = effective.maxAnisotropy > 1.0f,
+        .maxAnisotropy = effective.maxAnisotropy,
+        .minLod = 0.0f,
+        // Preserve min/mag selection while nearest mip selection stays on the only available level.
+        .maxLod = 0.25f,
+        .unnormalizedCoordinates = vk::False,
+    };
+    return std::make_unique<VulkanSampler>(vk::raii::Sampler(m_Device, samplerInfo), effective);
+}
+
+std::unique_ptr<GALResourceSet> VulkanDevice::CreateResourceSet(const GALPipelineState& pipeline, const std::span<const UniformBufferBinding> uniforms,
+                                                                const std::span<const SampledTextureBinding> textures)
 {
     const auto* vulkanPipeline = dynamic_cast<const VulkanPipelineState*>(&pipeline);
-    if (vulkanPipeline == nullptr || vulkanPipeline->GetDevice() != *m_Device || bindings.empty() || bindings.size() != vulkanPipeline->GetUniformBindings().size())
+    if (vulkanPipeline == nullptr || vulkanPipeline->GetDevice() != *m_Device || vulkanPipeline->GetResourceBindings().empty() ||
+        uniforms.size() + textures.size() != vulkanPipeline->GetResourceBindings().size())
     {
-        Log::Fatal("Resource set requires a same-device pipeline and exactly its non-empty uniform layout.");
+        Log::Fatal("Resource set requires a same-device pipeline and exactly its non-empty resource layout.");
     }
     const auto limits = m_PhysicalDevice.getProperties().limits;
     std::vector<vk::DescriptorBufferInfo> bufferInfos;
-    bufferInfos.reserve(bindings.size());
-    for (std::size_t index = 0; index < bindings.size(); ++index)
+    bufferInfos.reserve(uniforms.size());
+    for (std::size_t index = 0; index < uniforms.size(); ++index)
     {
-        const auto& binding = bindings[index];
+        const auto& binding = uniforms[index];
         const auto* buffer = dynamic_cast<const VulkanBuffer*>(binding.buffer);
         if (buffer == nullptr || buffer->GetDevice() != *m_Device || buffer->GetUsage() != BufferUsage::Uniform || binding.size == 0 || binding.size > limits.maxUniformBufferRange ||
             binding.offset % limits.minUniformBufferOffsetAlignment != 0 || binding.offset > buffer->GetSize() || binding.size > buffer->GetSize() - binding.offset ||
-            std::ranges::none_of(vulkanPipeline->GetUniformBindings(), [&](const auto& entry) { return entry.binding == binding.binding; }) ||
-            std::ranges::any_of(bindings.first(index), [&](const auto& previous) { return previous.binding == binding.binding; }))
+            std::ranges::none_of(vulkanPipeline->GetResourceBindings(), [&](const auto& entry) { return entry.binding == binding.binding && entry.type == ResourceType::UniformBuffer; }) ||
+            std::ranges::any_of(uniforms.first(index), [&](const auto& previous) { return previous.binding == binding.binding; }))
         {
             Log::Fatal("Invalid uniform binding: check layout, device, usage, alignment and byte range.");
         }
         bufferInfos.push_back({ .buffer = buffer->GetHandle(), .offset = binding.offset, .range = binding.size });
     }
-    const vk::DescriptorPoolSize poolSize { .type = vk::DescriptorType::eUniformBuffer, .descriptorCount = static_cast<uint32_t>(bindings.size()) };
-    // ponytail: one pool per immutable resource set; share pools when material counts make pool creation significant.
-    vk::raii::DescriptorPool pool(m_Device, vk::DescriptorPoolCreateInfo { .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &poolSize });
+    std::vector<vk::DescriptorImageInfo> imageInfos;
+    imageInfos.reserve(textures.size());
+    for (std::size_t index = 0; index < textures.size(); ++index)
+    {
+        const auto& binding = textures[index];
+        const auto* texture = dynamic_cast<const VulkanTexture*>(binding.texture);
+        const auto* sampler = dynamic_cast<const VulkanSampler*>(binding.sampler);
+        if (texture == nullptr || sampler == nullptr || texture->GetDevice() != *m_Device || sampler->GetDevice() != *m_Device ||
+            std::ranges::none_of(vulkanPipeline->GetResourceBindings(), [&](const auto& entry) { return entry.binding == binding.binding && entry.type == ResourceType::SampledTexture; }) ||
+            std::ranges::any_of(textures.first(index), [&](const auto& previous) { return previous.binding == binding.binding; }))
+        {
+            Log::Fatal("Invalid sampled texture binding: check layout, device, texture and sampler.");
+        }
+        imageInfos.push_back({ .sampler = sampler->GetHandle(), .imageView = texture->GetView(), .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal });
+    }
+    vk::DescriptorPoolSize poolSizes[2] {};
+    uint32_t poolSizeCount = 0;
+    if (!uniforms.empty())
+    {
+        poolSizes[poolSizeCount++] = { .type = vk::DescriptorType::eUniformBuffer, .descriptorCount = static_cast<uint32_t>(uniforms.size()) };
+    }
+    if (!textures.empty())
+    {
+        poolSizes[poolSizeCount++] = { .type = vk::DescriptorType::eCombinedImageSampler, .descriptorCount = static_cast<uint32_t>(textures.size()) };
+    }
+    // shortcut: one pool per immutable resource set; share pools when material counts make pool creation significant.
+    vk::raii::DescriptorPool pool(
+        m_Device, vk::DescriptorPoolCreateInfo { .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, .maxSets = 1, .poolSizeCount = poolSizeCount, .pPoolSizes = poolSizes });
     const auto layout = vulkanPipeline->GetResourceLayout();
     auto sets = m_Device.allocateDescriptorSets(vk::DescriptorSetAllocateInfo { .descriptorPool = *pool, .descriptorSetCount = 1, .pSetLayouts = &layout });
     std::vector<vk::WriteDescriptorSet> writes;
-    writes.reserve(bindings.size());
-    for (std::size_t index = 0; index < bindings.size(); ++index)
+    writes.reserve(uniforms.size() + textures.size());
+    for (std::size_t index = 0; index < uniforms.size(); ++index)
     {
         writes.push_back(
-            { .dstSet = *sets.front(), .dstBinding = bindings[index].binding, .descriptorCount = 1, .descriptorType = vk::DescriptorType::eUniformBuffer, .pBufferInfo = &bufferInfos[index] });
+            { .dstSet = *sets.front(), .dstBinding = uniforms[index].binding, .descriptorCount = 1, .descriptorType = vk::DescriptorType::eUniformBuffer, .pBufferInfo = &bufferInfos[index] });
+    }
+    for (std::size_t index = 0; index < textures.size(); ++index)
+    {
+        writes.push_back(
+            { .dstSet = *sets.front(), .dstBinding = textures[index].binding, .descriptorCount = 1, .descriptorType = vk::DescriptorType::eCombinedImageSampler, .pImageInfo = &imageInfos[index] });
     }
     m_Device.updateDescriptorSets(writes, {});
     return std::make_unique<VulkanResourceSet>(*vulkanPipeline, std::move(pool), std::move(sets.front()));
@@ -565,6 +716,7 @@ void VulkanDevice::CreateLogicalDevice()
     }
 
     vk::PhysicalDeviceVulkan13Features vulkan13Features { .synchronization2 = vk::True, .dynamicRendering = vk::True };
+    const vk::PhysicalDeviceFeatures features { .samplerAnisotropy = m_PhysicalDevice.getFeatures().samplerAnisotropy };
     constexpr const char* swapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     const vk::DeviceCreateInfo deviceInfo {
         .pNext = &vulkan13Features,
@@ -572,6 +724,7 @@ void VulkanDevice::CreateLogicalDevice()
         .pQueueCreateInfos = queueCreateInfos.data(),
         .enabledExtensionCount = 1,
         .ppEnabledExtensionNames = &swapchainExtension,
+        .pEnabledFeatures = &features,
     };
 
     m_Device = vk::raii::Device(m_PhysicalDevice, deviceInfo);
@@ -630,14 +783,7 @@ uint32_t VulkanDevice::FindMemoryType(const uint32_t typeFilter, const vk::Memor
 
 void VulkanDevice::CopyBuffer(const vk::Buffer source, const vk::Buffer destination, const vk::DeviceSize size, const vk::PipelineStageFlags2 dstStage, const vk::AccessFlags2 dstAccess)
 {
-    const vk::CommandBufferAllocateInfo allocateInfo {
-        .commandPool = m_UploadCommandPool,
-        .level = vk::CommandBufferLevel::ePrimary,
-        .commandBufferCount = 1,
-    };
-    std::vector<vk::raii::CommandBuffer> commandBuffers = m_Device.allocateCommandBuffers(allocateInfo);
-    vk::raii::CommandBuffer& commandBuffer = commandBuffers.front();
-    commandBuffer.begin(vk::CommandBufferBeginInfo { .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit });
+    auto commandBuffer = BeginUpload();
     const vk::BufferCopy region { .srcOffset = 0, .dstOffset = 0, .size = size };
     commandBuffer.copyBuffer(source, destination, region);
 
@@ -654,26 +800,88 @@ void VulkanDevice::CopyBuffer(const vk::Buffer source, const vk::Buffer destinat
     };
     const vk::DependencyInfo dependency { .bufferMemoryBarrierCount = 1, .pBufferMemoryBarriers = &barrier };
     commandBuffer.pipelineBarrier2(dependency);
+    EndUpload(commandBuffer);
+}
+
+vk::raii::CommandBuffer VulkanDevice::BeginUpload()
+{
+    const vk::CommandBufferAllocateInfo allocateInfo {
+        .commandPool = m_UploadCommandPool,
+        .level = vk::CommandBufferLevel::ePrimary,
+        .commandBufferCount = 1,
+    };
+    auto commandBuffers = m_Device.allocateCommandBuffers(allocateInfo);
+    auto commandBuffer = std::move(commandBuffers.front());
+    commandBuffer.begin(vk::CommandBufferBeginInfo { .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit });
+    return commandBuffer;
+}
+
+void VulkanDevice::EndUpload(const vk::raii::CommandBuffer& commandBuffer)
+{
     commandBuffer.end();
 
     const vk::CommandBuffer commandHandle = *commandBuffer;
     const vk::SubmitInfo submitInfo { .commandBufferCount = 1, .pCommandBuffers = &commandHandle };
     vk::raii::Fence fence(m_Device, vk::FenceCreateInfo {});
-    m_GraphicsQueue.submit(submitInfo, *fence);
     try
     {
+        m_GraphicsQueue.submit(submitInfo, *fence);
         const vk::Result waitResult = m_Device.waitForFences(*fence, vk::True, UINT64_MAX);
         if (waitResult != vk::Result::eSuccess)
         {
-            Log::Fatal("Failed to wait for a buffer upload.");
+            Log::Fatal("Failed to wait for a resource upload.");
         }
     }
     catch (...)
     {
-        // Keep the fence, command buffer, and both buffers alive through the fault-path wait.
+        // Keep the fence, command buffer, staging buffer, and destination alive through the fault-path wait.
         CleanupWait::TryWait([this] { WaitIdle(); });
         throw;
     }
+}
+
+void VulkanDevice::TransitionImageLayout(const vk::raii::CommandBuffer& commandBuffer, const vk::Image image, const vk::ImageLayout oldLayout, const vk::ImageLayout newLayout)
+{
+    vk::ImageMemoryBarrier2 barrier {
+        .oldLayout = oldLayout,
+        .newLayout = newLayout,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = { .aspectMask = vk::ImageAspectFlagBits::eColor, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1 },
+    };
+    if (oldLayout == vk::ImageLayout::eUndefined && newLayout == vk::ImageLayout::eTransferDstOptimal)
+    {
+        barrier.srcStageMask = vk::PipelineStageFlagBits2::eNone;
+        barrier.srcAccessMask = vk::AccessFlagBits2::eNone;
+        barrier.dstStageMask = vk::PipelineStageFlagBits2::eCopy;
+        barrier.dstAccessMask = vk::AccessFlagBits2::eTransferWrite;
+    }
+    else if (oldLayout == vk::ImageLayout::eTransferDstOptimal && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal)
+    {
+        barrier.srcStageMask = vk::PipelineStageFlagBits2::eCopy;
+        barrier.srcAccessMask = vk::AccessFlagBits2::eTransferWrite;
+        barrier.dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
+        barrier.dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead;
+    }
+    else
+    {
+        Log::Fatal("Unsupported texture upload layout transition.");
+    }
+    commandBuffer.pipelineBarrier2(vk::DependencyInfo { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier });
+}
+
+void VulkanDevice::CopyBufferToImage(const vk::raii::CommandBuffer& commandBuffer, const vk::Buffer source, const vk::Image destination, const Extent2D extent)
+{
+    const vk::BufferImageCopy region {
+        .bufferOffset = 0,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource = { .aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1 },
+        .imageOffset = { 0, 0, 0 },
+        .imageExtent = { extent.width, extent.height, 1 },
+    };
+    commandBuffer.copyBufferToImage(source, destination, vk::ImageLayout::eTransferDstOptimal, region);
 }
 
 void VulkanDevice::CreateFrameResources()

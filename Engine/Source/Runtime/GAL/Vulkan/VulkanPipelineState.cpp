@@ -5,8 +5,8 @@
 namespace SnowyArk
 {
 
-VulkanPipelineState::VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<UniformBinding> uniformBindings)
-    : m_ResourceLayout(std::move(resourceLayout)), m_Layout(std::move(layout)), m_Pipeline(std::move(pipeline)), m_UniformBindings(std::move(uniformBindings))
+VulkanPipelineState::VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<ResourceBinding> resourceBindings)
+    : m_ResourceLayout(std::move(resourceLayout)), m_Layout(std::move(layout)), m_Pipeline(std::move(pipeline)), m_ResourceBindings(std::move(resourceBindings))
 {
 }
 
@@ -30,9 +30,9 @@ vk::DescriptorSetLayout VulkanPipelineState::GetResourceLayout() const
     return *m_ResourceLayout;
 }
 
-std::span<const UniformBinding> VulkanPipelineState::GetUniformBindings() const
+std::span<const ResourceBinding> VulkanPipelineState::GetResourceBindings() const
 {
-    return m_UniformBindings;
+    return m_ResourceBindings;
 }
 
 }

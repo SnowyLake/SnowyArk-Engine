@@ -133,9 +133,9 @@ void VulkanCommandBuffer::SetResourceSet(const GALResourceSet& resources)
 
 void VulkanCommandBuffer::ValidateResources() const
 {
-    if (m_Pipeline == nullptr || (!m_Pipeline->GetUniformBindings().empty() && !m_ResourcesBound))
+    if (m_Pipeline == nullptr || (!m_Pipeline->GetResourceBindings().empty() && !m_ResourcesBound))
     {
-        Log::Fatal("Draw requires a pipeline and all declared uniform bindings.");
+        Log::Fatal("Draw requires a pipeline and all declared resource bindings.");
     }
 }
 

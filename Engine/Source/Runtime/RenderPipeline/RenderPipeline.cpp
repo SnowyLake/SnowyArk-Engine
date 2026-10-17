@@ -5,12 +5,14 @@
 #include <utility>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Path.h>
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/GraphicsTypes.h>
+#include <Runtime/Image/ImageData.h>
 #include <Runtime/RenderPipeline/RenderTransforms.h>
 #include <Runtime/Shader/ShaderLibrary.h>
 
@@ -26,13 +28,22 @@ RenderPipeline::~RenderPipeline()
 
 bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain)
 {
-    if (m_Pipeline != nullptr || m_VertexBuffer != nullptr || m_IndexBuffer != nullptr || !m_Frames.empty())
+    if (m_Pipeline != nullptr || m_VertexBuffer != nullptr || m_IndexBuffer != nullptr || m_Texture != nullptr || m_Sampler != nullptr || !m_Frames.empty())
     {
         return false;
     }
-    static_assert(sizeof(Vertex) == 20);
+    static_assert(sizeof(Vertex) == 28);
     static_assert(offsetof(Vertex, position) == 0);
     static_assert(offsetof(Vertex, color) == 8);
+    static_assert(offsetof(Vertex, uv) == 20);
+
+    const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/Checker.png");
+    auto texture = device.CreateTexture({ .extent = { image.width, image.height }, .initialData = image.pixels });
+    auto sampler = device.CreateSampler({ .maxAnisotropy = 16.0f });
+    if (texture == nullptr || sampler == nullptr)
+    {
+        return false;
+    }
 
     BufferDesc vertexDesc;
     vertexDesc.usage = BufferUsage::Vertex;
@@ -55,8 +66,11 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     desc.colorFormat = swapChain.GetColorFormat();
     desc.vertexBindings = k_VertexBindings;
     desc.vertexAttributes = k_VertexAttributes;
-    constexpr UniformBinding uniformBindings[] { { .binding = 0, .stages = ShaderStages::Vertex } };
-    desc.uniformBindings = uniformBindings;
+    constexpr ResourceBinding resourceBindings[] {
+        { .binding = 0, .type = ResourceType::UniformBuffer, .stages = ShaderStages::Vertex },
+        { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment },
+    };
+    desc.resourceBindings = resourceBindings;
     desc.frontFace = FrontFace::CounterClockwise;
     std::unique_ptr<GALPipelineState> pipeline = device.CreateGraphicsPipeline(desc);
     if (pipeline == nullptr)
@@ -74,7 +88,8 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
             return false;
         }
         const UniformBufferBinding binding { .binding = 0, .buffer = uniforms.get(), .size = sizeof(RenderTransforms) };
-        auto resources = device.CreateResourceSet(*pipeline, std::span { &binding, 1 });
+        const SampledTextureBinding textureBinding { .binding = 1, .texture = texture.get(), .sampler = sampler.get() };
+        auto resources = device.CreateResourceSet(*pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
         if (resources == nullptr)
         {
             return false;
@@ -84,10 +99,12 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
 
     m_VertexBuffer = std::move(vertexBuffer);
     m_IndexBuffer = std::move(indexBuffer);
+    m_Texture = std::move(texture);
+    m_Sampler = std::move(sampler);
     m_Pipeline = std::move(pipeline);
     m_Frames = std::move(frames);
     m_StartTime = std::chrono::steady_clock::now();
-    Log::Info("Created rotating indexed rectangle render pipeline with per-frame uniforms.");
+    Log::Info("Created rotating textured rectangle with per-frame uniforms and sampler anisotropy {}.", m_Sampler->GetDesc().maxAnisotropy);
     return true;
 }
 
@@ -122,6 +139,8 @@ void RenderPipeline::Shutdown()
     m_Pipeline.reset();
     m_VertexBuffer.reset();
     m_IndexBuffer.reset();
+    m_Texture.reset();
+    m_Sampler.reset();
 }
 
 }

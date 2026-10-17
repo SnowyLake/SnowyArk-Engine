@@ -13,9 +13,9 @@
 
 `BufferUsage::Uniform` 沿用 `GALDevice::CreateBuffer`. `BufferDesc::size` 指定非零字节数, 当前不超过设备的 `maxUniformBufferRange`; `initialData` 可省略, 未提供的字节清零. `GALBuffer::Write` 接收字节 span 和偏移, 检查用途与范围. Vulkan 使用 host-visible, host-coherent 内存并持续映射, 不创建暂存缓冲. CPU 写入在提交前完成, coherent 内存不需要手动 flush. Vertex 和 Index 仍走原有同步上传路径, 不允许 `Write`.
 
-`GraphicsPipelineDesc::uniformBindings` 声明 set 0 中各 binding 的编号和可见阶段, 支持 Vertex, Fragment 或两者. 后端检查重复编号和设备限制, 并将声明复制到管线. 空布局可用于不读取 Uniform 的 Shader. 布局与 Shader 的 binding, 类型, 阶段和实际读取范围必须一致, 当前没有自动反射来校验这一对应关系.
+`GraphicsPipelineDesc::resourceBindings` 声明 set 0 中各 binding 的编号, 资源类型和可见阶段. `ResourceType::UniformBuffer` 支持 Vertex, Fragment 或两者; 采样纹理的范围见 [纹理图像](TextureImages.md). 后端检查重复编号和设备限制, 并将声明复制到管线. 空布局可用于不读取资源的 Shader. 布局与 Shader 的 binding, 类型, 阶段和实际读取范围必须一致, 当前没有自动反射来校验这一对应关系.
 
-`GALDevice::CreateResourceSet` 接收管线和 `UniformBufferBinding` 列表. 每项绑定一段 Uniform 缓冲, 必须完整匹配布局, 不允许遗漏或重复. 缓冲必须来自同一设备, size 非零且范围有效, offset 满足设备的 Uniform 偏移对齐要求. 创建后绑定关系不可修改, 缓冲内容仍可在同步条件满足时更新.
+`GALDevice::CreateResourceSet` 接收管线, `UniformBufferBinding` 列表和可选的 `SampledTextureBinding` 列表. Uniform 项绑定一段缓冲, 所有资源合起来必须完整匹配布局的编号和类型, 不允许遗漏或重复. 缓冲必须来自同一设备, size 非零且范围有效, offset 满足设备的 Uniform 偏移对齐要求. 创建后绑定关系不可修改, 缓冲内容仍可在同步条件满足时更新.
 
 `GALCommandBuffer::SetPipeline` 后调用 `SetResourceSet`, 再绘制. 当前只接受由同一个管线实例创建的集合, 即使另一管线的布局相同也不共享. 切换或重复绑定管线会清空集合绑定状态, 新帧也清空状态. `Draw` 与 `DrawIndexed` 在缺少声明的资源绑定时抛出异常. descriptor set layout, pool 和 set 均由 Vulkan 后端管理, 不出现在公开 GAL 类型中.
 
@@ -27,7 +27,7 @@
 
 常规帧只计算矩阵, 拷贝 192 字节并绑定已有集合, 不增加动态分配, descriptor 分配或 GPU 等待. swapchain 重建不重建 UBO 和描述符; 恢复取图后依据新 extent 计算投影. 零尺寸和取图失败沿用原来的跳帧流程.
 
-资源集合借用管线和缓冲, 三者都要存活到 GPU 使用结束. 关闭时先等待 GPU, 然后释放集合, Uniform 缓冲和管线, 最后释放设备. 后端集合先释放 descriptor set 再释放 pool; 管线先释放 pipeline 再释放 pipeline layout 和 descriptor set layout. 初始化中的局部 RAII 对象也遵循此顺序. 设备等待失败仍沿用既有的故障清理路径.
+资源集合借用管线, 缓冲以及绑定的纹理和采样器, 所有对象都要存活到 GPU 使用结束. 关闭时先等待 GPU, 然后释放集合及其借用的对象, 最后释放设备. 后端集合先释放 descriptor set 再释放 pool; 管线先释放 pipeline 再释放 pipeline layout 和 descriptor set layout. 初始化中的局部 RAII 对象也遵循此顺序. 设备等待失败仍沿用既有的故障清理路径.
 
 ## 矩阵与画面
 
@@ -39,6 +39,6 @@
 
 ## 当前范围
 
-当前只有 set 0 和非数组 Uniform binding, 每个不可变资源集合独占一个 descriptor pool. 这足够覆盖当前少量帧资源, 材质数量使 pool 创建成本明显时再共享池. 多 set, 动态偏移, 描述符数组, 纹理和采样器, Shader 反射以及跨管线布局共享均未实现.
+当前只有 set 0 和非数组 Uniform / 采样纹理 binding, 每个不可变资源集合独占一个 descriptor pool. 这足够覆盖当前少量帧资源, 材质数量使 pool 创建成本明显时再共享池. 多 set, 动态偏移, 描述符数组, Shader 反射以及跨管线布局共享均未实现. 图像上传, 采样器和纹理绑定见 [纹理图像](TextureImages.md).
 
 CPU 测试检查旋转, 相机位置, 投影宽高比和深度范围. GPU 回归检查缓冲写入, 集合匹配, 绑定状态重置, 帧槽复用和 swapchain 重建. 命令及验证边界见 [编译与测试](../Building.md#编译与测试).

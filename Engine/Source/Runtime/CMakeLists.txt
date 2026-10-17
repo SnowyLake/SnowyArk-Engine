@@ -16,6 +16,8 @@ target_include_directories(
         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Source>"
 )
 
+target_include_directories(SnowyArk SYSTEM PRIVATE "${Stb_INCLUDE_DIR}")
+
 target_link_libraries(
     SnowyArk
     PUBLIC
