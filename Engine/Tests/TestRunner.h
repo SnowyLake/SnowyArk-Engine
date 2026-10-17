@@ -1,0 +1,71 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <stdexcept>
+
+namespace SnowyArk
+{
+
+class GALDevice;
+class GALSwapChain;
+class GALTexture;
+class GALSampler;
+class ShaderLibrary;
+class Window;
+struct ShaderProbeDir;
+
+struct GpuCleanupWait
+{
+    GALDevice& device;
+    /// Drains submitted work before test resources unwind, including on failed checks.
+    ~GpuCleanupWait();
+};
+
+class TestRunner
+{
+public:
+    /// Records a failed check without aborting the remaining tests.
+    static void Require(bool condition, const char* name);
+
+    /// Returns how many Require checks have failed.
+    static int FailureCount();
+
+    /// Writes `byteCount` zero bytes to `path`. Returns false when the file cannot be written.
+    static bool WriteShaderFile(const std::filesystem::path& path, std::size_t byteCount);
+
+    /// Creates a new directory under executable `Shaders/` that did not already exist.
+    static bool CreateUniqueProbeDir(ShaderProbeDir& probe);
+
+    /// Runs opt-in Vulkan checks through GAL, including uploads, invalid input, frame-slot reuse, and swapchain recreation.
+    static void RunGpuChecks();
+
+    /// Measures actual fragment visibility, including strict Less, disabled writes, and clearing on reuse.
+    static void RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders, const GALTexture& texture, const GALSampler& sampler);
+
+    /// Checks the pass's row-major transform convention, camera, aspect ratio, and zero-to-one depth.
+    static void RunTransformChecks();
+
+    static void RunImageChecks();
+    static void ResizeTestWindow(Window& window, uint32_t width, uint32_t height);
+
+    /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.
+    template <typename Operation> static void RequireThrows(Operation operation, const char* name)
+    {
+        try
+        {
+            operation();
+            Require(false, name);
+        }
+        catch (const std::runtime_error&)
+        {
+        }
+    }
+
+private:
+    static int s_Failures;
+    static int s_ProbeSerial;
+};
+
+}

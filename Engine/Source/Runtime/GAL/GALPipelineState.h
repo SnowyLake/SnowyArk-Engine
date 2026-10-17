@@ -49,6 +49,16 @@ struct VertexAttribute
     uint32_t offset = 0;
 };
 
+struct DepthState
+{
+    /// Unknown means no depth attachment. Otherwise must match the rendering attachment even when testing is disabled.
+    Format format = Format::Unknown;
+    /// Uses strict Less comparison against zero-to-one depth; stencil and depth bounds are disabled.
+    bool testEnabled = false;
+    /// Requires testEnabled. Disabled writes permit testing against depth written by earlier draws.
+    bool writeEnabled = false;
+};
+
 struct GraphicsPipelineDesc
 {
     /// SPIR-V words borrowed for the duration of CreateGraphicsPipeline; the device copies them into a shader module.
@@ -63,6 +73,7 @@ struct GraphicsPipelineDesc
     /// Set 0 bindings, borrowed only during creation. Sampled textures are fragment-only; empty requires no resource set.
     std::span<const ResourceBinding> resourceBindings;
     FrontFace frontFace = FrontFace::Clockwise;
+    DepthState depth;
 };
 
 class GALPipelineState

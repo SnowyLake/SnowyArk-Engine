@@ -12,7 +12,9 @@ class VulkanPipelineState final : public GALPipelineState
 {
 public:
     /// Takes ownership of a Vulkan pipeline and its layout.
-    VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<ResourceBinding> resourceBindings);
+    VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<ResourceBinding> resourceBindings, Format depthFormat);
+
+    Format GetDepthFormat() const;
 
     /// Returns the native pipeline handle.
     vk::Pipeline GetPipeline() const;
@@ -34,6 +36,7 @@ private:
     vk::raii::PipelineLayout m_Layout;
     vk::raii::Pipeline m_Pipeline;
     std::vector<ResourceBinding> m_ResourceBindings;
+    Format m_DepthFormat;
 };
 
 }

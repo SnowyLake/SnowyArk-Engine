@@ -80,7 +80,7 @@ void Application::Tick()
     {
         return;
     }
-    m_RenderPipeline.Render(*commandBuffer, *m_SwapChain);
+    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain);
     m_Device->EndFrame(*m_SwapChain);
 }
 

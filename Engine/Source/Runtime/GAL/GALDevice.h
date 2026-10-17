@@ -51,8 +51,12 @@ public:
     /// Invalid usage and backend failures throw. An upload failure requires application cleanup before any further rendering.
     virtual std::unique_ptr<GALBuffer> CreateBuffer(const BufferDesc& desc) = 0;
 
-    /// Synchronously uploads a single-mip, single-layer RGBA8 sRGB 2D texture for fragment shader reads.
-    /// Initialization API; may block on earlier GPU work. Borrows initialData only for this call; invalid descriptions and backend failures throw.
+    /// Selects a supported depth-only attachment format, preferring D32Sfloat over D16Unorm. Stable for the initialized device.
+    virtual Format GetDepthFormat() const = 0;
+
+    /// Creates a single-mip, single-layer, single-sample 2D texture. Sampled RGBA8 sRGB uploads synchronously for fragment reads.
+    /// DepthAttachment requires D32Sfloat or D16Unorm and no data; allocates without GPU waits, with undefined contents until BeginRendering clears it.
+    /// Sampled uploads may block on earlier GPU work. Borrows initialData only for this call; invalid descriptions and backend failures throw.
     /// Destroy the texture after GPU completion and before this device. Upload failure requires application cleanup before further rendering.
     virtual std::unique_ptr<GALTexture> CreateTexture(const TextureDesc& desc) = 0;
 

@@ -20,7 +20,7 @@ GAL 约定调用成功返回时初始数据已可用于绘制, 不暴露队列�
 
 ## 顶点布局写在管线描述里
 
-`GraphicsPipelineDesc` 的 `vertexBindings` 和 `vertexAttributes` 只在 `CreateGraphicsPipeline` 期间借用. 矩形使用一个 per-vertex binding, stride 是 28 字节. location 0 是 `R32G32Sfloat` 位置, location 1 是 `R32G32B32Sfloat` 颜色, location 2 是 `R32G32Sfloat` UV, 字节偏移分别为 0, 8, 20, 与 `Triangle.slang` 的 `[[vk::location]]` 一致.
+`GraphicsPipelineDesc` 的 `vertexBindings` 和 `vertexAttributes` 只在 `CreateGraphicsPipeline` 期间借用. 矩形使用一个 per-vertex binding, stride 是 32 字节. location 0 是 `R32G32B32Sfloat` 位置, location 1 是 `R32G32B32Sfloat` 颜色, location 2 是 `R32G32Sfloat` UV, 字节偏移分别为 0, 12, 24, 与 `Triangle.slang` 的 `[[vk::location]]` 一致.
 
 创建管线时检查 binding / location 唯一性, 属性引用的 binding 是否存在, input rate 是否有效, 以及设备对数量, 编号, stride, offset 和顶点格式的支持. 不符合时抛出异常. Shader 输入与布局的对应关系仍由调用方保证, 当前没有 Shader 反射.
 
@@ -36,11 +36,11 @@ GAL 约定调用成功返回时初始数据已可用于绘制, 不暴露队列�
 
 ## 矩形示例
 
-`RenderPipeline` 保存 4 个交错顶点 (`float2` 位置, `float3` 颜色, `float2` UV) 和 6 个 `uint16` 索引 `0, 1, 2, 2, 3, 0`. 录制时调用 `SetVertexBuffer`, `SetIndexBuffer` 和 `DrawIndexed`. 绑定之后, 缓冲要活到该帧 GPU 工作结束. 帧槽的 in-flight fence 在 `EndFrame` 提交时使用, 下一次占用同一帧槽的 `BeginFrame` 会等待它. 释放缓冲前应等待所有相关提交完成; 正常关闭通过设备 `WaitIdle` 完成等待, 故障清理规则见上文.
+`RenderPipeline` 保存 8 个交错顶点 (`float3` 位置, `float3` 颜色, `float2` UV) 和 12 个 `uint16` 索引. 每层四边形使用两组三角形, 第一层索引为 `0, 1, 2, 2, 3, 0`, 第二层索引整体加 4. 录制时调用 `SetVertexBuffer`, `SetIndexBuffer` 和 `DrawIndexed`. 绑定之后, 缓冲要活到该帧 GPU 工作结束. 帧槽的 in-flight fence 在 `EndFrame` 提交时使用, 下一次占用同一帧槽的 `BeginFrame` 会等待它. 释放缓冲前应等待所有相关提交完成; 正常关闭通过设备 `WaitIdle` 完成等待, 故障清理规则见上文.
 
 `RenderPipeline::Initialize` 在已持有资源时返回 false, 避免替换仍被 GPU 使用的对象. 重新初始化前, 调用方先完成 GPU 等待, 再调用 `Shutdown`. GPU 回归覆盖范围和运行命令见 [编译与测试](../Building.md#编译与测试).
 
-顶点的局部坐标仍为 `(-0.5, -0.5)`, `(0.5, -0.5)`, `(0.5, 0.5)`, `(-0.5, 0.5)`. 颜色属性均为白色, 避免给颜色纹理额外染色; UV 和采样约定见 [纹理图像](TextureImages.md#采样器与资源绑定). 屏幕位置由 MVP 和视口变换决定, 见 [矩阵与画面](UniformBuffers.md#矩阵与画面).
+每层顶点的局部 XY 坐标为 `(-0.5, -0.5)`, `(0.5, -0.5)`, `(0.5, 0.5)`, `(-0.5, 0.5)`, Z 分别为 0 和 -0.5. 近层为白色, 远层稍带蓝色; 深度遮挡见 [深度缓冲](DepthBuffering.md). UV 和采样约定见 [纹理图像](TextureImages.md#采样器与资源绑定). 屏幕位置由 MVP 和视口变换决定, 见 [矩阵与画面](UniformBuffers.md#矩阵与画面).
 
 不采用的方案:
 

@@ -32,10 +32,10 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     {
         return false;
     }
-    static_assert(sizeof(Vertex) == 28);
+    static_assert(sizeof(Vertex) == 32);
     static_assert(offsetof(Vertex, position) == 0);
-    static_assert(offsetof(Vertex, color) == 8);
-    static_assert(offsetof(Vertex, uv) == 20);
+    static_assert(offsetof(Vertex, color) == 12);
+    static_assert(offsetof(Vertex, uv) == 24);
 
     const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/Checker.png");
     auto texture = device.CreateTexture({ .extent = { image.width, image.height }, .initialData = image.pixels });
@@ -72,6 +72,7 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     };
     desc.resourceBindings = resourceBindings;
     desc.frontFace = FrontFace::CounterClockwise;
+    desc.depth = { .format = device.GetDepthFormat(), .testEnabled = true, .writeEnabled = true };
     std::unique_ptr<GALPipelineState> pipeline = device.CreateGraphicsPipeline(desc);
     if (pipeline == nullptr)
     {
@@ -94,7 +95,8 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
         {
             return false;
         }
-        frames.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources) });
+        auto depth = device.CreateTexture({ .extent = swapChain.GetExtent(), .format = desc.depth.format, .usage = TextureUsage::DepthAttachment });
+        frames.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources), .depth = std::move(depth) });
     }
 
     m_VertexBuffer = std::move(vertexBuffer);
@@ -104,16 +106,21 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     m_Pipeline = std::move(pipeline);
     m_Frames = std::move(frames);
     m_StartTime = std::chrono::steady_clock::now();
-    Log::Info("Created rotating textured rectangle with per-frame uniforms and sampler anisotropy {}.", m_Sampler->GetDesc().maxAnisotropy);
+    Log::Info("Created overlapping textured quads with per-frame depth and uniforms, sampler anisotropy {}.", m_Sampler->GetDesc().maxAnisotropy);
     return true;
 }
 
-void RenderPipeline::Render(GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain)
+void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain)
 {
     const Extent2D extent = swapChain.GetExtent();
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_StartTime).count();
     const auto transforms = RenderTransforms::Create(elapsed, extent);
     auto& frame = m_Frames.at(commandBuffer.GetFrameIndex());
+    if (frame.depth->GetExtent().width != extent.width || frame.depth->GetExtent().height != extent.height)
+    {
+        // BeginFrame has waited for this slot, so replacing its depth image cannot invalidate pending GPU work.
+        frame.depth = device.CreateTexture({ .extent = extent, .format = frame.depth->GetFormat(), .usage = TextureUsage::DepthAttachment });
+    }
     frame.uniforms->Write(std::as_bytes(std::span { &transforms, 1 }));
     const Viewport viewport { .x = 0.0f, .y = static_cast<float>(extent.height), .width = static_cast<float>(extent.width), .height = -static_cast<float>(extent.height) };
     const Rect2D scissor { .x = 0, .y = 0, .width = extent.width, .height = extent.height };
@@ -121,7 +128,7 @@ void RenderPipeline::Render(GALCommandBuffer& commandBuffer, const GALSwapChain&
     constexpr uint32_t indexCount = sizeof(k_Indices) / sizeof(uint16_t);
 
     commandBuffer.TransitionToColorTarget();
-    commandBuffer.BeginRendering(clearColor);
+    commandBuffer.BeginRendering(clearColor, frame.depth.get());
     commandBuffer.SetPipeline(*m_Pipeline);
     commandBuffer.SetResourceSet(*frame.resources);
     commandBuffer.SetVertexBuffer(*m_VertexBuffer);

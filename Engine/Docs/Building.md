@@ -51,7 +51,7 @@ cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-`SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt16 矩形和 UInt32 三角形, 覆盖帧槽复用及同尺寸 swapchain 重建. 构建测试目标时同步更新其 Shader 副本. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查: 初始化时检查并启用 `VK_EXT_debug_utils`, 以及由 `VK_LAYER_KHRONOS_validation` 提供的 `VK_EXT_validation_features`; 缺少所需 layer 或扩展时明确报错. Release 不启用这些诊断功能.
+`SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt16 深度四边形和 UInt32 color-only 三角形, 覆盖帧槽复用, 实际窗口尺寸变化及零尺寸跳帧后的恢复. 深度回归使用测试内的 Vulkan occlusion query 检查 Less 遮挡, 测试与写入开关, 以及图像重用时的清除, 详见 [深度缓冲](Decisions/DepthBuffering.md#示例与验证). 构建测试目标时同步更新其 Shader 副本. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查: 初始化时检查并启用 `VK_EXT_debug_utils`, 以及由 `VK_LAYER_KHRONOS_validation` 提供的 `VK_EXT_validation_features`; 缺少所需 layer 或扩展时明确报错. Release 不启用这些诊断功能.
 
 Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编号和阶段, 集合中的空指针 / 错误用途 / 缺失或未知 binding / 无效范围, 创建管线身份不匹配, 缺失资源的 draw, 以及重新绑定管线后的状态重置. 每帧依据已完成的槽更新独立 UBO, 并通过真实 GPU 提交覆盖复用和重建.
 
@@ -150,7 +150,7 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 - Runtime, Editor, ShaderCompiler 和 Tests 各自在目标目录内用 `GLOB_RECURSE CONFIGURE_DEPENDS` 收集 `.cpp` 和 `.h`. 新增普通源文件不需要逐项登记. 收集范围限定在各目标目录内, 不扫描整个 `Source/`, ThirdParty, 资产或构建目录. Slang 源文件在 `Engine/Assets/Shaders/`, 由 `Engine/CMake/Shaders.cmake` 显式登记并调用 `slangc`.
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
-- C++20 要求由 `SnowyArkProjectOptions` 声明, Runtime 通过 `PUBLIC` 依赖传递给使用方. Editor 和 Tests 从 Runtime 继承, 独立 ShaderCompiler 直接引用. `SnowyArkWarnings` 只由项目目标私有使用, 不应用到第三方目标. `glfw` 和 `Vulkan::Vulkan` 是 Runtime 的 `PRIVATE` 使用依赖; `SnowyArk` 是静态库, 链接时仍会把它们传给 Editor 和 Tests. stb 的 include 目录以 `SYSTEM PRIVATE` 加入 Runtime, 不传播到公开头文件. 依赖可见性遵循 [CMake target 规则](https://cmake.org/cmake/help/latest/guide/tutorial/In-Depth%20CMake%20Target%20Commands.html).
+- C++20 要求由 `SnowyArkProjectOptions` 声明, Runtime 通过 `PUBLIC` 依赖传递给使用方. Editor 和 Tests 从 Runtime 继承, 独立 ShaderCompiler 直接引用. `SnowyArkWarnings` 只由项目目标私有使用, 不应用到第三方目标. `glfw` 和 `Vulkan::Vulkan` 是 Runtime 的 `PRIVATE` 使用依赖; Tests 为隔离的后端深度探针单独私有链接 `Vulkan::Vulkan`, 不将 Vulkan 类型引入上层引擎接口. `SnowyArk` 是静态库, 链接时仍会把它们传给 Editor 和 Tests. stb 的 include 目录以 `SYSTEM PRIVATE` 加入 Runtime, 不传播到公开头文件. 依赖可见性遵循 [CMake target 规则](https://cmake.org/cmake/help/latest/guide/tutorial/In-Depth%20CMake%20Target%20Commands.html).
 - 保留上文列出的两份构建配置. 优化参数, 调试信息和 `NDEBUG` 由 CMake 的标准 build type 管理, 不手工覆盖全局编译器 flags.
 
 自动收集是本项目为减少清单维护作出的取舍. [CMake 官方仍推荐显式列出源文件](https://cmake.org/cmake/help/latest/command/file.html#glob), 因为目录扫描有构建开销, 且 `CONFIGURE_DEPENDS` 不保证兼容所有生成器. 更换生成器时需要重新验证源码自动发现; 若扫描成本影响构建速度, 再改用显式清单.

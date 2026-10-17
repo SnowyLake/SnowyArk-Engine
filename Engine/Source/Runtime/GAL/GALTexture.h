@@ -8,15 +8,22 @@
 namespace SnowyArk
 {
 
+enum class TextureUsage
+{
+    Sampled,
+    DepthAttachment,
+};
+
 struct TextureDesc
 {
     Extent2D extent;
     Format format = Format::R8G8B8A8Srgb;
-    /// Tightly packed RGBA8 rows, borrowed only for CreateTexture; exactly width * height * 4 bytes.
+    TextureUsage usage = TextureUsage::Sampled;
+    /// Sampled: tightly packed RGBA8 rows, exactly width * height * 4 bytes. DepthAttachment: empty. Borrowed only for CreateTexture.
     std::span<const std::byte> initialData;
 };
 
-/// Owns an immutable, single-mip, single-layer 2D sampled image, uploaded and ready for fragment shader reads.
+/// Owns a single-mip, single-layer, single-sample 2D image with fixed usage and format.
 class GALTexture
 {
 public:
@@ -36,15 +43,21 @@ public:
         return m_Format;
     }
 
+    TextureUsage GetUsage() const
+    {
+        return m_Usage;
+    }
+
 protected:
-    GALTexture(const Extent2D extent, const Format format)
-        : m_Extent(extent), m_Format(format)
+    GALTexture(const Extent2D extent, const Format format, const TextureUsage usage)
+        : m_Extent(extent), m_Format(format), m_Usage(usage)
     {
     }
 
 private:
     Extent2D m_Extent;
     Format m_Format;
+    TextureUsage m_Usage;
 };
 
 }

@@ -4,13 +4,18 @@ file(GLOB_RECURSE testSources CONFIGURE_DEPENDS
 )
 
 add_executable(SnowyArkTests ${testSources})
+target_include_directories(SnowyArkTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 target_link_libraries(
     SnowyArkTests
     PRIVATE
         SnowyArk
         SnowyArkWarnings
+        Vulkan::Vulkan
 )
+
+# Backend-only occlusion queries verify depth without adding a query/readback API to GAL.
+target_compile_definitions(SnowyArkTests PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS VK_USE_PLATFORM_WIN32_KHR)
 
 add_test(NAME SnowyArkTests COMMAND SnowyArkTests)
 

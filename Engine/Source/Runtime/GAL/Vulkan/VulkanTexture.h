@@ -9,9 +9,10 @@ namespace SnowyArk
 class VulkanTexture final : public GALTexture
 {
 public:
-    /// Takes ownership of the uploaded image, allocation and default view; destroys view, image, then memory.
-    VulkanTexture(vk::raii::DeviceMemory memory, vk::raii::Image image, vk::raii::ImageView view, Extent2D extent, Format format);
+    /// Takes ownership of the image, allocation and default view; destroys view, image, then memory.
+    VulkanTexture(vk::raii::DeviceMemory memory, vk::raii::Image image, vk::raii::ImageView view, Extent2D extent, Format format, TextureUsage usage);
 
+    vk::Image GetImage() const;
     vk::ImageView GetView() const;
     vk::Device GetDevice() const;
 

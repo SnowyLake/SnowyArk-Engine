@@ -17,6 +17,10 @@ vk::Format VulkanUtils::ToVkFormat(const Format format)
         return vk::Format::eR32G32Sfloat;
     case Format::R32G32B32Sfloat:
         return vk::Format::eR32G32B32Sfloat;
+    case Format::D32Sfloat:
+        return vk::Format::eD32Sfloat;
+    case Format::D16Unorm:
+        return vk::Format::eD16Unorm;
     case Format::Unknown:
         break;
     }

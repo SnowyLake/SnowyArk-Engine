@@ -4,6 +4,7 @@
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanPipelineState.h>
 #include <Runtime/GAL/Vulkan/VulkanResourceSet.h>
+#include <Runtime/GAL/Vulkan/VulkanTexture.h>
 
 namespace SnowyArk
 {
@@ -21,6 +22,8 @@ void VulkanCommandBuffer::BindTarget(const vk::Image image, const vk::ImageView 
     m_BoundIndexCount = 0;
     m_Pipeline = nullptr;
     m_ResourcesBound = false;
+    m_Rendering = false;
+    m_DepthFormat = Format::Unknown;
 }
 
 uint32_t VulkanCommandBuffer::GetFrameIndex() const
@@ -37,7 +40,7 @@ void VulkanCommandBuffer::TransitionToColorTarget()
 {
     const vk::ImageMemoryBarrier2 barrier {
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        .srcAccessMask = vk::AccessFlagBits2::eNone,
+        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .oldLayout = vk::ImageLayout::eUndefined,
@@ -81,8 +84,43 @@ void VulkanCommandBuffer::TransitionToPresent()
     m_CommandBuffer.pipelineBarrier2(dependency);
 }
 
-void VulkanCommandBuffer::BeginRendering(const Color& clearColor)
+void VulkanCommandBuffer::BeginRendering(const Color& clearColor, const GALTexture* const depth)
 {
+    if (m_Rendering)
+    {
+        Log::Fatal("Rendering passes cannot be nested.");
+    }
+    vk::RenderingAttachmentInfo depthAttachment;
+    if (depth != nullptr)
+    {
+        const auto* texture = dynamic_cast<const VulkanTexture*>(depth);
+        if (texture == nullptr || texture->GetDevice() != m_Device || depth->GetUsage() != TextureUsage::DepthAttachment || depth->GetExtent().width != m_Extent.width ||
+            depth->GetExtent().height != m_Extent.height)
+        {
+            Log::Fatal("Depth attachment requires the same device, DepthAttachment usage and the target extent.");
+        }
+        const auto stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
+        const vk::ImageMemoryBarrier2 barrier {
+            .srcStageMask = stages,
+            .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            .dstStageMask = stages,
+            .dstAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
+            .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+            .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+            .image = texture->GetImage(),
+            .subresourceRange = { .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1 },
+        };
+        m_CommandBuffer.pipelineBarrier2(vk::DependencyInfo { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier });
+        depthAttachment = vk::RenderingAttachmentInfo {
+            .imageView = texture->GetView(),
+            .imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
+            .loadOp = vk::AttachmentLoadOp::eClear,
+            .storeOp = vk::AttachmentStoreOp::eDontCare,
+            .clearValue = vk::ClearDepthStencilValue { 1.0f, 0 },
+        };
+    }
     const vk::ClearColorValue clearValue { clearColor.r, clearColor.g, clearColor.b, clearColor.a };
     const vk::RenderingAttachmentInfo colorAttachment {
         .imageView = m_ImageView,
@@ -99,13 +137,22 @@ void VulkanCommandBuffer::BeginRendering(const Color& clearColor)
         .layerCount = 1,
         .colorAttachmentCount = 1,
         .pColorAttachments = &colorAttachment,
+        .pDepthAttachment = depth == nullptr ? nullptr : &depthAttachment,
     };
     m_CommandBuffer.beginRendering(renderingInfo);
+    m_DepthFormat = depth == nullptr ? Format::Unknown : depth->GetFormat();
+    m_Rendering = true;
 }
 
 void VulkanCommandBuffer::EndRendering()
 {
+    if (!m_Rendering)
+    {
+        Log::Fatal("No active rendering pass to end.");
+    }
     m_CommandBuffer.endRendering();
+    m_Rendering = false;
+    m_DepthFormat = Format::Unknown;
 }
 
 void VulkanCommandBuffer::SetPipeline(const GALPipelineState& pipelineState)
@@ -136,6 +183,10 @@ void VulkanCommandBuffer::ValidateResources() const
     if (m_Pipeline == nullptr || (!m_Pipeline->GetResourceBindings().empty() && !m_ResourcesBound))
     {
         Log::Fatal("Draw requires a pipeline and all declared resource bindings.");
+    }
+    if (!m_Rendering || m_Pipeline->GetDepthFormat() != m_DepthFormat)
+    {
+        Log::Fatal("Draw requires an active rendering pass with a matching depth attachment format.");
     }
 }
 

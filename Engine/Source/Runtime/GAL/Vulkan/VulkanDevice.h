@@ -27,6 +27,7 @@ public:
     std::unique_ptr<GALPipelineState> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
     std::unique_ptr<GALBuffer> CreateBuffer(const BufferDesc& desc) override;
     std::unique_ptr<GALTexture> CreateTexture(const TextureDesc& desc) override;
+    Format GetDepthFormat() const override;
     std::unique_ptr<GALSampler> CreateSampler(const SamplerDesc& desc) override;
     std::unique_ptr<GALResourceSet> CreateResourceSet(const GALPipelineState& pipeline, std::span<const UniformBufferBinding> uniforms, std::span<const SampledTextureBinding> textures = {}) override;
     uint32_t GetFrameCount() const override;

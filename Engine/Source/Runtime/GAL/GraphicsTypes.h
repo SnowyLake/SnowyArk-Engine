@@ -16,6 +16,8 @@ enum class Format
     R8G8B8A8Srgb,
     R32G32Sfloat,
     R32G32B32Sfloat,
+    D32Sfloat,
+    D16Unorm,
 };
 
 enum class IndexType

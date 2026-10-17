@@ -10,6 +10,7 @@ namespace SnowyArk
 class GALBuffer;
 class GALPipelineState;
 class GALResourceSet;
+class GALTexture;
 
 class GALCommandBuffer
 {
@@ -28,8 +29,11 @@ public:
     /// Transitions the current swapchain image to the present layout.
     virtual void TransitionToPresent() = 0;
 
-    /// Begins a dynamic rendering pass that targets the current swapchain image.
-    virtual void BeginRendering(const Color& clearColor) = 0;
+    /// Clears the current swapchain color target and optional same-device, same-extent DepthAttachment texture.
+    /// Depth is transitioned, cleared to 1, and discarded at pass end; no previous contents are preserved.
+    /// Borrow depth until GPU completion, and finish its previous GPU use before reuse (normally via its frame-slot fence).
+    /// Nested passes and invalid attachments throw before recording; every draw must match the pipeline's depth format.
+    virtual void BeginRendering(const Color& clearColor, const GALTexture* depth = nullptr) = 0;
 
     /// Ends the current dynamic rendering pass.
     virtual void EndRendering() = 0;

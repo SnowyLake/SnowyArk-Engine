@@ -23,7 +23,7 @@ public:
 
     void TransitionToColorTarget() override;
     void TransitionToPresent() override;
-    void BeginRendering(const Color& clearColor) override;
+    void BeginRendering(const Color& clearColor, const GALTexture* depth = nullptr) override;
     void EndRendering() override;
     void SetPipeline(const GALPipelineState& pipelineState) override;
     void SetResourceSet(const GALResourceSet& resources) override;
@@ -43,6 +43,8 @@ private:
     uint32_t m_FrameIndex;
     const VulkanPipelineState* m_Pipeline = nullptr;
     bool m_ResourcesBound = false;
+    bool m_Rendering = false;
+    Format m_DepthFormat = Format::Unknown;
     uint64_t m_BoundIndexCount = 0;
     vk::CommandBuffer m_CommandBuffer {};
     vk::Image m_Image {};

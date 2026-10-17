@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include <TestRunner.h>
+
 #include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
@@ -49,47 +51,6 @@ struct ShaderProbeDir
         std::error_code error;
         std::filesystem::remove_all(directory, error);
     }
-};
-
-class TestRunner
-{
-public:
-    /// Records a failed check without aborting the remaining tests.
-    static void Require(bool condition, const char* name);
-
-    /// Returns how many Require checks have failed.
-    static int FailureCount();
-
-    /// Writes `byteCount` zero bytes to `path`. Returns false when the file cannot be written.
-    static bool WriteShaderFile(const std::filesystem::path& path, std::size_t byteCount);
-
-    /// Creates a new directory under executable `Shaders/` that did not already exist.
-    static bool CreateUniqueProbeDir(ShaderProbeDir& probe);
-
-    /// Runs opt-in Vulkan checks through GAL, including uploads, invalid input, frame-slot reuse, and swapchain recreation.
-    static void RunGpuChecks();
-
-    /// Checks the pass's row-major transform convention, camera, aspect ratio, and zero-to-one depth.
-    static void RunTransformChecks();
-
-    static void RunImageChecks();
-
-    /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.
-    template <typename Operation> static void RequireThrows(Operation operation, const char* name)
-    {
-        try
-        {
-            operation();
-            Require(false, name);
-        }
-        catch (const std::runtime_error&)
-        {
-        }
-    }
-
-private:
-    static int s_Failures;
-    static int s_ProbeSerial;
 };
 
 int TestRunner::s_Failures = 0;
@@ -169,16 +130,10 @@ struct CleanupOwner
     }
 };
 
-struct GpuCleanupWait
+GpuCleanupWait::~GpuCleanupWait()
 {
-    GALDevice& device;
-
-    /// Drains submitted work before test resources unwind, including on a failed check.
-    ~GpuCleanupWait()
-    {
-        CleanupWait::TryWait([this] { device.WaitIdle(); });
-    }
-};
+    CleanupWait::TryWait([this] { device.WaitIdle(); });
+}
 
 void TestRunner::RunGpuChecks()
 {
@@ -263,7 +218,7 @@ void TestRunner::RunGpuChecks()
     RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = std::numeric_limits<float>::infinity() }); }, "Infinite anisotropy is rejected");
     RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = std::numeric_limits<float>::quiet_NaN() }); }, "NaN anisotropy is rejected");
 
-    constexpr float vertices[] { -0.5f, -0.5f, 1, 1, 1, 0, 2, 0.5f, -0.5f, 1, 1, 1, 2, 2, 0, 0.5f, 1, 1, 1, 1, 0 };
+    constexpr float vertices[] { -0.5f, -0.5f, 0, 1, 1, 1, 0, 2, 0.5f, -0.5f, 0, 1, 1, 1, 2, 2, 0, 0.5f, 0, 1, 1, 1, 1, 0 };
     constexpr uint32_t indices[] { 0, 1, 2 };
     const auto vertexBytes = std::as_bytes(std::span { vertices });
     vertexBuffer = device->CreateBuffer({ .usage = BufferUsage::Vertex, .initialData = vertexBytes });
@@ -276,11 +231,11 @@ void TestRunner::RunGpuChecks()
     RequireThrows([&] { device->CreateBuffer({ .usage = BufferUsage::Uniform, .size = UINT64_MAX }); }, "Oversized uniform buffer is rejected");
     RequireThrows([&] { device->CreateBuffer({ .usage = BufferUsage::Uniform, .initialData = vertexBytes, .size = 1 }); }, "Oversized initial uniform data is rejected");
 
-    VertexBinding bindings[] { { .binding = 0, .stride = 28 }, { .binding = 0, .stride = 28 } };
+    VertexBinding bindings[] { { .binding = 0, .stride = 32 }, { .binding = 0, .stride = 32 } };
     VertexAttribute attributes[] {
-        { .location = 0, .binding = 0, .format = Format::R32G32Sfloat },
-        { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = 8 },
-        { .location = 2, .binding = 0, .format = Format::R32G32Sfloat, .offset = 20 },
+        { .location = 0, .binding = 0, .format = Format::R32G32B32Sfloat },
+        { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = 12 },
+        { .location = 2, .binding = 0, .format = Format::R32G32Sfloat, .offset = 24 },
     };
     GraphicsPipelineDesc desc { .shaderSpirv = shaders.GetSpirv("Passes/Triangle.spv"), .colorFormat = swapChain->GetColorFormat(), .vertexBindings = bindings, .vertexAttributes = attributes };
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Duplicate vertex bindings are rejected");
@@ -293,7 +248,7 @@ void TestRunner::RunGpuChecks()
     attributes[1].binding = 0;
     bindings[0].stride = UINT32_MAX;
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Unsupported stride is rejected");
-    bindings[0].stride = 28;
+    bindings[0].stride = 32;
     ResourceBinding resourceLayout[] { { .binding = 0 }, { .binding = 0 }, { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment } };
     desc.resourceBindings = resourceLayout;
     RequireThrows([&] { device->CreateGraphicsPipeline(desc); }, "Duplicate uniform bindings are rejected");
@@ -342,6 +297,15 @@ void TestRunner::RunGpuChecks()
         texturePair[0].texture = texture.get();
         texturePair[0].sampler = foreignSampler.get();
         RequireThrows([&] { device->CreateResourceSet(*texturePipeline, {}, texturePair); }, "Foreign sampler is rejected");
+        auto foreignDepth = foreignDevice->CreateTexture({ .extent = swapChain->GetExtent(), .format = foreignDevice->GetDepthFormat(), .usage = TextureUsage::DepthAttachment });
+        auto* commands = device->BeginFrame(*swapChain);
+        Require(commands != nullptr, "Frame acquired for foreign depth rejection");
+        if (commands != nullptr)
+        {
+            RequireThrows([&] { commands->BeginRendering({}, foreignDepth.get()); }, "Foreign depth attachment is rejected");
+            renderPipeline.Render(*device, *commands, *swapChain);
+            device->EndFrame(*swapChain);
+        }
     }
     Require(device->GetFrameCount() > 0, "Device exposes in-flight slots");
     for (uint32_t index = 0; index < device->GetFrameCount(); ++index)
@@ -432,7 +396,7 @@ void TestRunner::RunGpuChecks()
 
         if ((rendered / device->GetFrameCount()) % 2 == 0)
         {
-            renderPipeline.Render(*commandBuffer, *swapChain);
+            renderPipeline.Render(*device, *commandBuffer, *swapChain);
         }
         else
         {
@@ -457,6 +421,7 @@ void TestRunner::RunGpuChecks()
             commandBuffer->SetScissor({ .width = extent.width, .height = extent.height });
             commandBuffer->SetVertexBuffer(*vertexBuffer);
             commandBuffer->SetIndexBuffer(*indexBuffer, IndexType::UInt32);
+            RequireThrows([&] { commandBuffer->DrawIndexed(4, 1); }, "Index range is validated inside a rendering pass");
             commandBuffer->DrawIndexed(3, 1);
             commandBuffer->EndRendering();
             commandBuffer->TransitionToPresent();
@@ -465,11 +430,18 @@ void TestRunner::RunGpuChecks()
         ++rendered;
         if (rendered == 3)
         {
+            swapChain->Resize(0, 0);
+            Require(device->BeginFrame(*swapChain) == nullptr, "Zero extent skips acquisition and preserves frame resources");
+            const auto before = swapChain->GetExtent();
+            ResizeTestWindow(window, 520, 400);
+            window.PumpEvents();
+            Require(window.GetWidth() != before.width || window.GetHeight() != before.height, "Resize changes the framebuffer extent");
             swapChain->Resize(window.GetWidth(), window.GetHeight());
         }
     }
     Require(rendered == 8, "UInt16 and UInt32 draws survive frame-slot reuse and swapchain recreation");
     device->WaitIdle();
+    RunDepthChecks(*device, *swapChain, shaders, *texture, *sampler);
     textureResources.reset();
     renderPipeline.Shutdown();
     Require(renderPipeline.Initialize(*device, shaders, *swapChain), "Render pipeline reinitializes after shutdown");

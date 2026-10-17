@@ -5,9 +5,15 @@
 namespace SnowyArk
 {
 
-VulkanPipelineState::VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<ResourceBinding> resourceBindings)
-    : m_ResourceLayout(std::move(resourceLayout)), m_Layout(std::move(layout)), m_Pipeline(std::move(pipeline)), m_ResourceBindings(std::move(resourceBindings))
+VulkanPipelineState::VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<ResourceBinding> resourceBindings,
+                                         const Format depthFormat)
+    : m_ResourceLayout(std::move(resourceLayout)), m_Layout(std::move(layout)), m_Pipeline(std::move(pipeline)), m_ResourceBindings(std::move(resourceBindings)), m_DepthFormat(depthFormat)
 {
+}
+
+Format VulkanPipelineState::GetDepthFormat() const
+{
+    return m_DepthFormat;
 }
 
 vk::Pipeline VulkanPipelineState::GetPipeline() const
