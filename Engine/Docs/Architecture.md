@@ -6,6 +6,7 @@
 - [顶层目录](#顶层目录)
 - [构建与依赖配置](#构建与依赖配置)
 - [引擎模块](#引擎模块)
+- [日志](#日志)
 - [Runtime 与 Editor 职责](#runtime-与-editor-职责)
 - [依赖规则](#依赖规则)
 - [生成目录](#生成目录)
@@ -91,7 +92,7 @@ SnowyArk-Engine/
 
 `Engine/CMake/` 保存编译选项, 警告和依赖配置辅助文件. 编译命令和 Rider 设置见 [构建与运行](Building.md), 源文件收集, 平台选择和编译选项的传递规则见 [CMake 维护](Building.md#cmake-维护).
 
-`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `glm`, `stb` 和 `tinyobjloader`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
+`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `glm`, `spdlog`, `stb` 和 `tinyobjloader`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
 
 Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/` 目录, 依赖清单按实际需要添加. 各项目使用自己的 CMake 缓存, 仓库根目录不提供统一构建入口或 Preset.
 
@@ -114,6 +115,14 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 | `Mesh/` | 使用 GLM 向量存储顶点属性的 CPU 网格数据与 OBJ 导入, 处理三角化结果, 顶点去重和 UV 转换; tinyobjloader 只在实现中使用, 不拥有 GPU 资源 |
 
 这些目录共同构建为 `SnowyArk` 静态库. 新模块先放入对应目录, 有独立构建需求时再拆分 target.
+
+## 日志
+
+运行时和编辑器通过 `<Runtime/Core/Log.h>` 中的 `SnowyArk::Log` 输出日志. `Info`, `Warning`, `Error` 和 `Write` 保持原有接口, 格式化重载继续使用 C++20 `std::format`, spdlog 负责同步输出. spdlog 仅作为 Runtime 的私有依赖, 不在引擎公开头文件中暴露其类型.
+
+日志器在第一次输出时创建, 使用支持多线程的控制台 sink. Info 写 stdout, Warning 和 Error 写 stderr, 每条日志立即刷新; Windows 同时写调试器输出. 支持颜色的终端显示彩色级别标签, 重定向后的格式为 `[info] message`, `[warning] message` 或 `[error] message`. 当前只输出到控制台和调试器, 不创建日志文件或后台线程.
+
+`Log::Fatal` 先按 Error 输出, 再抛出包含原始消息的 `std::runtime_error`. Vulkan 回调保留异常隔离和直接 stderr 兜底; `CleanupWait::TryWait` 的关闭失败诊断仍直接写 stderr, 保证日志器创建或输出失败不会阻止清理.
 
 ## Runtime 与 Editor 职责
 

@@ -25,6 +25,7 @@ target_link_libraries(
         glm::glm-header-only
     PRIVATE
         glfw
+        spdlog::spdlog
         tinyobjloader::tinyobjloader
         Vulkan::Vulkan
         SnowyArkWarnings

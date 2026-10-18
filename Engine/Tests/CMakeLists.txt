@@ -18,6 +18,9 @@ target_link_libraries(
 target_compile_definitions(SnowyArkTests PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS VK_USE_PLATFORM_WIN32_KHR)
 
 add_test(NAME SnowyArkTests COMMAND SnowyArkTests)
+add_test(NAME SnowyArkLogTests
+    COMMAND "${CMAKE_COMMAND}" "-DSNOWYARK_TEST_EXECUTABLE=$<TARGET_FILE:SnowyArkTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/Core/LogOutput.cmake"
+)
 
 snowyark_add_slang_shader(SnowyArkTextureProbeShader
     OUTPUT_NAME "TextureProbe.spv"

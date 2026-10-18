@@ -548,6 +548,12 @@ int main(const int argc, char* argv[])
 {
     using namespace SnowyArk;
 
+    if (argc == 2 && std::string_view(argv[1]) == "--log")
+    {
+        TestRunner::RunLogChecks();
+        return TestRunner::FailureCount() == 0 ? 0 : 1;
+    }
+
     TestRunner::RunTransformChecks();
     TestRunner::RunImageChecks();
     TestRunner::RunMeshChecks();

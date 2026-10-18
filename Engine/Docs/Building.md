@@ -16,7 +16,7 @@
 另外需要:
 
 - LunarG Vulkan SDK 1.4 或更高版本, 默认装在 `C:\VulkanSDK\<version>`. 安装后确认系统环境变量 `VULKAN_SDK` 已设置, `%VULKAN_SDK%\Bin` 在 `PATH` 中, 并且 `slangc.exe` 可运行. CMake 用 `find_package(Vulkan 1.4)` 检查 SDK 头文件版本. 通过这项检查只说明编译用的 headers 至少是 1.4. SDK 不安 GPU 驱动, 运行时的 loader 和 GPU 仍可能低于 1.4. 运行编辑器要求 loader 和 GPU 都报告 Vulkan 1.4, 可在 `vulkaninfo` 里看各设备的 `apiVersion`. 装完后必须重启终端和 Rider, 否则 CMake 看不到这些变量.
-- vcpkg, 本机设置 `VCPKG_ROOT`. 共享 Preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式. 当前清单在 `Engine/vcpkg.json`, 依赖 `glfw3`, `glm`, `stb` 和 `tinyobjloader`. MSVC 开发者命令行可能会把 `VCPKG_ROOT` 改成 Visual Studio 自带的 vcpkg; 若要用自己的克隆, 在调用 `vcvars` 之后重新设置 `VCPKG_ROOT`.
+- vcpkg, 本机设置 `VCPKG_ROOT`. 共享 Preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式. 当前清单在 `Engine/vcpkg.json`, 依赖 `glfw3`, `glm`, `spdlog`, `stb` 和 `tinyobjloader`. MSVC 开发者命令行可能会把 `VCPKG_ROOT` 改成 Visual Studio 自带的 vcpkg; 若要用自己的克隆, 在调用 `vcvars` 之后重新设置 `VCPKG_ROOT`.
 
 `Engine/CMakeLists.txt` 是引擎的构建入口. 共享配置位于 `Engine/CMakePresets.json`, CMake 辅助文件位于 `Engine/CMake/`, 依赖清单位于 `Engine/vcpkg.json`.
 
@@ -62,6 +62,8 @@ Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编�
 这些测试未注入上传 fence 等待失败或设备丢失, 不覆盖 Application 故障清理, 用户实际最小化窗口的交互路径, 不支持各向异性或其他所需特性的 GPU, 以及低于 Vulkan 1.4 的 loader. GPU 测试执行采样并检查提交行为和 validation, 不读回比较纹理内容或画面像素; 画面和窗口交互仍需启动编辑器另行验证.
 
 复用旧 Ninja 构建树时, 若头文件修改后相关调用方没有重新编译, 先用 `ninja -C Build/Develop -t deps` 检查依赖记录. 旧对象若没有头文件依赖, 运行 `cmake --build Build/Develop --clean-first`, Release 同理, 再运行测试; 新编译的对象应包含相应头文件依赖. 仅重新链接不能修复旧对象的类型布局.
+
+`SnowyArkLogTests` 在独立进程中捕获 stdout 和 stderr, 检查 spdlog 的级别与输出分流, 普通消息中的花括号, 格式化参数, 以及 Fatal 的日志与异常内容. 日志接口与输出约定见 [日志](Architecture.md#日志).
 
 ## C++ 格式化
 
@@ -153,6 +155,7 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
 - C++20 要求由 `SnowyArkProjectOptions` 声明, Runtime 通过 `PUBLIC` 依赖传递给使用方. Editor 和 Tests 从 Runtime 继承, 独立 ShaderCompiler 直接引用. `SnowyArkWarnings` 只由项目目标私有使用, 不应用到第三方目标. `glfw` 和 `Vulkan::Vulkan` 是 Runtime 的 `PRIVATE` 使用依赖; Tests 为隔离的后端深度探针单独私有链接 `Vulkan::Vulkan`, 不将 Vulkan 类型引入上层引擎接口. `SnowyArk` 是静态库, 链接时仍会把它们传给 Editor 和 Tests. stb 的 include 目录以 `SYSTEM PRIVATE` 加入 Runtime, 不传播到公开头文件. `tinyobjloader::tinyobjloader` 同样由 Runtime 私有链接, OBJ 类型只出现在 Mesh 实现中. GLM 通过 `glm::glm-header-only` 作为 Runtime 的 `PUBLIC` 依赖, 为包含 Uniform 公开头文件的调用方传递头文件使用要求; 矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md#矩阵与画面). 依赖可见性遵循 [CMake target 规则](https://cmake.org/cmake/help/latest/guide/tutorial/In-Depth%20CMake%20Target%20Commands.html).
+- `spdlog::spdlog` 由 Runtime 私有链接, 使用 vcpkg 清单基线中的版本与默认 fmt 依赖. 下游仅使用 `SnowyArk::Log`, 不需要包含 spdlog 头文件; 静态库的链接依赖和 Windows DLL 部署仍由 CMake / vcpkg 传递和处理.
 - 保留上文列出的两份构建配置. 优化参数, 调试信息和 `NDEBUG` 由 CMake 的标准 build type 管理, 不手工覆盖全局编译器 flags.
 
 自动收集是本项目为减少清单维护作出的取舍. [CMake 官方仍推荐显式列出源文件](https://cmake.org/cmake/help/latest/command/file.html#glob), 因为目录扫描有构建开销, 且 `CONFIGURE_DEPENDS` 不保证兼容所有生成器. 更换生成器时需要重新验证源码自动发现; 若扫描成本影响构建速度, 再改用显式清单.

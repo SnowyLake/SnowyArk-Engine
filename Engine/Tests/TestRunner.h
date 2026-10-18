@@ -54,6 +54,7 @@ public:
 
     static void RunImageChecks();
     static void RunMeshChecks();
+    static void RunLogChecks();
     static void ResizeTestWindow(Window& window, uint32_t width, uint32_t height);
 
     /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.

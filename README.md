@@ -22,7 +22,7 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 
 | 构建目标 | 当前内容 |
 | --- | --- |
-| `SnowyArk` | 引擎运行时静态库, 含窗口, GAL, 图像解码, OBJ 网格导入, Uniform / 纹理绑定和模型绘制 pass |
+| `SnowyArk` | 引擎运行时静态库, 含 spdlog 日志, 窗口, GAL, 图像解码, OBJ 网格导入, Uniform / 纹理绑定和模型绘制 pass |
 | `SnowyArkEditor` | 打开窗口并绘制具有深度遮挡的旋转纹理模型 |
 | `SnowyArkShaderCompiler` | 离线 Shader 编译工具入口, 尚未实现编译功能 |
 | `SnowyArkTests` | 帧决策, 清理等待, 窗口尺寸, Shader 加载, 图像解码, OBJ 导入和矩阵回归; 可选 GPU 回归检查上传, 采样, 资源绑定, 深度遮挡和尺寸变化, 见 [编译与测试](Engine/Docs/Building.md#编译与测试) |

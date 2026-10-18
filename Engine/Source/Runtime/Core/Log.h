@@ -56,10 +56,6 @@ public:
     {
         Fatal(std::string_view { std::format(fmt, std::forward<Args>(args)...) });
     }
-
-private:
-    /// Returns a short ASCII tag for the given log severity.
-    static const char* LevelPrefix(LogLevel level);
 };
 
 }

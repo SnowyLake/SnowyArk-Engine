@@ -13,6 +13,7 @@
 | 配置开发环境, 编译, 运行测试和使用 Rider | [构建与运行](Building.md) |
 | 修改源文件收集, 平台选择和编译选项 | [CMake 维护](Building.md#cmake-维护) |
 | 目录用途, 模块职责和依赖关系 | [工程结构](Architecture.md) |
+| 日志接口, 输出位置和 Fatal 行为 | [日志](Architecture.md#日志) |
 | 第一个三角形的窗口, GAL 和 Shader 决策 | [第一个三角形相关决策](Decisions/FirstTriangle.md) |
 | 顶点缓冲, 索引缓冲和矩形示例 | [顶点缓冲](Decisions/VertexBuffers.md) |
 | Uniform 缓冲, 资源集合, 帧槽与 MVP | [Uniform 缓冲](Decisions/UniformBuffers.md) |
