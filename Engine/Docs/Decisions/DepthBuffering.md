@@ -10,7 +10,7 @@
 
 ## 当前范围
 
-本阶段对应 Vulkan 教程的 [Depth buffering](https://docs.vulkan.org/tutorial/latest/07_Depth_buffering.html). GAL 提供深度附件纹理, 管线深度状态和带可选深度附件的绘制入口; `RenderPipeline` 负责分配各帧槽的深度图并随窗口尺寸更新. 示例绘制两层旋转的纹理四边形, 用深度测试决定遮挡关系.
+本阶段对应 Vulkan 教程的 [Depth buffering](https://docs.vulkan.org/tutorial/latest/07_Depth_buffering.html). GAL 提供深度附件纹理, 管线深度状态和带可选深度附件的绘制入口; `RenderPipeline` 负责分配各帧槽的深度图并随窗口尺寸更新. 当前示例绘制旋转的纹理模型, 用深度测试决定遮挡关系, 网格来源见 [模型加载](ModelLoading.md).
 
 当前支持二维, 单 mip, 单 layer, 单采样的纯深度附件, 清除后使用, pass 结束时丢弃内容. 比较方式固定为 Less, 深度范围为 0 到 1. 模板测试, reversed-Z, 深度采样, 内容保留与跨 pass 复用尚未实现. 这些需求出现时再扩展状态和附件描述, 当前没有引入通用 render graph 或屏障 API.
 
@@ -42,7 +42,7 @@
 
 ## 示例与验证
 
-示例使用 8 个顶点和 12 个 UInt16 索引, 两层四边形分别位于局部 z = 0 和 z = -0.5. 远处那层稍带蓝色, 且在索引序列中后绘制, 重叠区域仍由近处表面遮挡. 位置属性改为 float3; 完整顶点布局见 [顶点缓冲](VertexBuffers.md#顶点布局写在管线描述里), 相机和投影见 [Uniform 缓冲](UniformBuffers.md#矩阵与画面).
+深度阶段最初使用两层四边形演示遮挡, 模型加载阶段已替换为 OBJ 网格. 独立 GPU 查询仍保留近远几何与相同深度的判别用例. 位置属性为 float3; 完整顶点布局见 [顶点缓冲](VertexBuffers.md#顶点布局写在管线描述里), 相机和投影见 [Uniform 缓冲](UniformBuffers.md#矩阵与画面).
 
 GPU 回归在多帧槽间交替执行示例深度 pass 和 color-only pass, 覆盖实际窗口尺寸变化, 零尺寸跳帧后的恢复以及关闭后重新初始化. 负向用例检查用途与格式不符, 非空初始数据, 采样绑定误用, 跨设备附件, 错误尺寸, 缺失附件, 格式不符和 pass 状态.
 

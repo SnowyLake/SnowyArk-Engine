@@ -32,12 +32,13 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     {
         return false;
     }
-    static_assert(sizeof(Vertex) == 32);
-    static_assert(offsetof(Vertex, position) == 0);
-    static_assert(offsetof(Vertex, color) == 12);
-    static_assert(offsetof(Vertex, uv) == 24);
+    static_assert(sizeof(MeshVertex) == 32);
+    static_assert(offsetof(MeshVertex, position) == 0);
+    static_assert(offsetof(MeshVertex, color) == 12);
+    static_assert(offsetof(MeshVertex, uv) == 24);
 
-    const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/Checker.png");
+    const auto mesh = MeshData::LoadObj(Path::ExecutableDirectory() / "Models/VikingRoom.obj");
+    const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/VikingRoom.png");
     auto texture = device.CreateTexture({ .extent = { image.width, image.height }, .initialData = image.pixels });
     auto sampler = device.CreateSampler({ .maxAnisotropy = 16.0f });
     if (texture == nullptr || sampler == nullptr)
@@ -47,10 +48,10 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
 
     BufferDesc vertexDesc;
     vertexDesc.usage = BufferUsage::Vertex;
-    vertexDesc.initialData = std::as_bytes(std::span { k_Vertices });
+    vertexDesc.initialData = std::as_bytes(std::span { mesh.vertices });
     BufferDesc indexDesc;
     indexDesc.usage = BufferUsage::Index;
-    indexDesc.initialData = std::as_bytes(std::span { k_Indices });
+    indexDesc.initialData = std::as_bytes(std::span { mesh.indices });
 
     std::unique_ptr<GALBuffer> vertexBuffer = device.CreateBuffer(vertexDesc);
     std::unique_ptr<GALBuffer> indexBuffer = device.CreateBuffer(indexDesc);
@@ -101,12 +102,13 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
 
     m_VertexBuffer = std::move(vertexBuffer);
     m_IndexBuffer = std::move(indexBuffer);
+    m_IndexCount = static_cast<uint32_t>(mesh.indices.size());
     m_Texture = std::move(texture);
     m_Sampler = std::move(sampler);
     m_Pipeline = std::move(pipeline);
     m_Frames = std::move(frames);
     m_StartTime = std::chrono::steady_clock::now();
-    Log::Info("Created overlapping textured quads with per-frame depth and uniforms, sampler anisotropy {}.", m_Sampler->GetDesc().maxAnisotropy);
+    Log::Info("Loaded textured OBJ: {} unique vertices, {} UInt32 indices, sampler anisotropy {}.", mesh.vertices.size(), m_IndexCount, m_Sampler->GetDesc().maxAnisotropy);
     return true;
 }
 
@@ -125,17 +127,16 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     const Viewport viewport { .x = 0.0f, .y = static_cast<float>(extent.height), .width = static_cast<float>(extent.width), .height = -static_cast<float>(extent.height) };
     const Rect2D scissor { .x = 0, .y = 0, .width = extent.width, .height = extent.height };
     constexpr Color clearColor { .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1.0f };
-    constexpr uint32_t indexCount = sizeof(k_Indices) / sizeof(uint16_t);
 
     commandBuffer.TransitionToColorTarget();
     commandBuffer.BeginRendering(clearColor, frame.depth.get());
     commandBuffer.SetPipeline(*m_Pipeline);
     commandBuffer.SetResourceSet(*frame.resources);
     commandBuffer.SetVertexBuffer(*m_VertexBuffer);
-    commandBuffer.SetIndexBuffer(*m_IndexBuffer, IndexType::UInt16);
+    commandBuffer.SetIndexBuffer(*m_IndexBuffer, IndexType::UInt32);
     commandBuffer.SetViewport(viewport);
     commandBuffer.SetScissor(scissor);
-    commandBuffer.DrawIndexed(indexCount, 1);
+    commandBuffer.DrawIndexed(m_IndexCount, 1);
     commandBuffer.EndRendering();
     commandBuffer.TransitionToPresent();
 }
@@ -146,6 +147,7 @@ void RenderPipeline::Shutdown()
     m_Pipeline.reset();
     m_VertexBuffer.reset();
     m_IndexBuffer.reset();
+    m_IndexCount = 0;
     m_Texture.reset();
     m_Sampler.reset();
 }

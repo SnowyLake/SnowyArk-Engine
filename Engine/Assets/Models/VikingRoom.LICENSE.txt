@@ -1,0 +1,26 @@
+Viking room by nigelgoh
+
+Applies to Models/VikingRoom.obj and Textures/VikingRoom.png in Engine/Assets.
+These assets are licensed under Creative Commons Attribution 4.0 International
+(CC BY 4.0), separately from the engine's MIT license.
+
+Original work:
+https://sketchfab.com/3d-models/viking-room-a49f1b8e4f5c4ecf9e1fe7d81915ad38
+Author:
+https://sketchfab.com/nigelgoh
+License:
+https://creativecommons.org/licenses/by/4.0/
+License legal text:
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Downloaded from the Khronos Vulkan Tutorial on 2026-10-18:
+https://docs.vulkan.org/tutorial/latest/_attachments/assets/viking_room.obj
+https://docs.vulkan.org/tutorial/latest/_attachments/assets/viking_room.png
+Source and licensing description:
+https://docs.vulkan.org/tutorial/latest/08_Loading_models.html
+
+The tutorial version adjusts the original model's size and orientation.
+SnowyArk renames the files for its asset naming convention and makes no changes
+to their contents. Runtime conversion flips OBJ texture V coordinates to match
+top-row-first image data. Material files are not loaded; the sample explicitly
+binds the accompanying texture.

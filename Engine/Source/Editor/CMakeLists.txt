@@ -25,7 +25,15 @@ add_custom_target(SnowyArkEditorAssets
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${PROJECT_SOURCE_DIR}/Assets/Textures/Checker.png"
         "$<TARGET_FILE_DIR:SnowyArkEditor>/Textures/Checker.png"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/Assets/Textures/VikingRoom.png"
+        "$<TARGET_FILE_DIR:SnowyArkEditor>/Textures/VikingRoom.png"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:SnowyArkEditor>/Models"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.obj"
+        "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.LICENSE.txt"
+        "$<TARGET_FILE_DIR:SnowyArkEditor>/Models"
     DEPENDS SnowyArkTriangleShader
-    COMMENT "Copying shaders and textures next to SnowyArkEditor"
+    COMMENT "Copying shaders, textures and models next to SnowyArkEditor"
 )
 add_dependencies(SnowyArkEditor SnowyArkEditorAssets)

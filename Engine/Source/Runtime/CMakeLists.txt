@@ -24,6 +24,7 @@ target_link_libraries(
         SnowyArkProjectOptions
     PRIVATE
         glfw
+        tinyobjloader::tinyobjloader
         Vulkan::Vulkan
         SnowyArkWarnings
 )

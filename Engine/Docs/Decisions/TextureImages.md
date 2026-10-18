@@ -11,9 +11,9 @@
 
 ## 当前范围
 
-本阶段对应 Vulkan 官方教程 Texture mapping 的 [Images](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/00_Images.html), [Image view and sampler](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/01_Image_view_and_sampler.html) 和 [Combined image sampler](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/02_Combined_image_sampler.html). 引擎从文件解码像素, 创建设备内图像与默认视图, 上传后通过独立采样器和资源集合在 fragment shader 中采样. 编辑器在纹理绘制基础上加入了深度遮挡, 见 [深度缓冲](DepthBuffering.md).
+本阶段对应 Vulkan 官方教程 Texture mapping 的 [Images](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/00_Images.html), [Image view and sampler](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/01_Image_view_and_sampler.html) 和 [Combined image sampler](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/02_Combined_image_sampler.html). 引擎从文件解码像素, 创建设备内图像与默认视图, 上传后通过独立采样器和资源集合在 fragment shader 中采样. 编辑器当前绘制带纹理和深度遮挡的 OBJ 模型, 见 [模型加载](ModelLoading.md) 和 [深度缓冲](DepthBuffering.md).
 
-本文描述 RGBA8 sRGB 采样颜色图, 二维, 单 mip, 单 layer 和单采样. 深度附件见 [深度缓冲](DepthBuffering.md); mipmap 生成, 模型加载, 多 set 和 Shader 反射留在后续阶段.
+本文描述 RGBA8 sRGB 采样颜色图, 二维, 单 mip, 单 layer 和单采样. 深度附件见 [深度缓冲](DepthBuffering.md); OBJ 模型加载见 [模型加载](ModelLoading.md); mipmap 生成, 多 set 和 Shader 反射留在后续阶段.
 
 ## 文件解码
 
@@ -55,14 +55,14 @@
 
 Vulkan 将每项 SampledTexture 映射为 combined image sampler, 在 pool 中预留对应容量, 写入默认 view, sampler 和 `ShaderReadOnlyOptimal`. `Triangle.slang` 用 `[[vk::binding(1, 0)]] Sampler2D<float4>` 声明并调用 `Sample(uv)`, 对应 [Slang combined texture sampler](https://docs.shader-slang.org/en/latest/external/slang/docs/user-guide/a2-01-spirv-target-specific.html#combined-texture-sampler). set 0 / binding 0 仍为 MVP Uniform. 绑定和绘制的状态检查, 管线身份限制与 Uniform 相同, 见 [GAL 接口](UniformBuffers.md#gal-接口).
 
-UV 从 location 2 读入, 由顶点阶段插值传给 fragment shader. 局部矩形左下, 右下, 右上, 左上的 UV 依次为 `(0, 1)`, `(1, 1)`, `(1, 0)`, `(0, 0)`, 对应解码数据的顶部首行. Shader 将纹理采样值乘以顶点颜色; 示例近处顶点为白色, 保留纹理本色, 远处顶点稍带蓝色以区分两层. sRGB 纹理采样时将 RGB 解码为线性值, sRGB 颜色附件在写入时编码, Shader 不额外做 gamma 转换, alpha 保持线性.
+UV 从 location 2 读入, 由顶点阶段插值传给 fragment shader. 模型 UV 在 OBJ 导入时翻转 V, 对应解码数据的顶部首行, 见 [导入规则](ModelLoading.md#cpu-网格与导入规则). Shader 将纹理采样值乘以顶点颜色; 导入模型的顶点色为白色, 保留纹理本色. sRGB 纹理采样时将 RGB 解码为线性值, sRGB 颜色附件在写入时编码, Shader 不额外做 gamma 转换, alpha 保持线性.
 
 纹理和采样器不可变, 所有帧槽共享; 各槽单独持有 UBO 和资源集合. swapchain 重建不重建这些采样资源; 深度图的每槽所有权与尺寸更新见 [深度缓冲](DepthBuffering.md#帧槽与尺寸变化). 资源集合借用的管线, 缓冲, 纹理和采样器必须存活到集合释放且 GPU 使用结束. 关闭时先等待 GPU, 再销毁各槽的集合, 最后释放其引用的资源和设备.
 
 ## 示例与验证
 
-`RenderPipeline::Initialize` 从可执行文件旁的 `Textures/Checker.png` 解码并通过 `CreateTexture` 上传, 同时创建共享采样器和各槽的资源集合. 该文件是仓库自有的 4 x 4 RGB 测试图, 像素按红, 绿, 蓝, 白交错排列. Editor 和 Tests 的构建资产目标每次构建检查并复制 Shader 与纹理, 只更新内容变化的文件, 不依赖程序重新链接. 初始化在持有资源时返回 false, 关闭继续由 Application 等待 GPU 后释放 pass 资源.
+`RenderPipeline::Initialize` 从可执行文件旁的 `Textures/VikingRoom.png` 解码并通过 `CreateTexture` 上传, 同时创建共享采样器和各槽的资源集合. 模型资产来源及许可见 [模型加载](ModelLoading.md#资产与许可). `Checker.png` 是仓库自有的 4 x 4 RGB 测试图, 像素按红, 绿, 蓝, 白交错排列, 继续用于回归测试. Editor 和 Tests 的构建资产目标每次构建检查并复制 Shader 与纹理, 只更新内容变化的文件, 不依赖程序重新链接. 初始化在持有资源时返回 false, 关闭继续由 Application 等待 GPU 后释放 pass 资源.
 
-CPU 回归逐字节检查 PNG 解码, 通道顺序, 缺省 alpha 和顶部行顺序, 并检查带 alpha 的图像及 Unicode 路径, 缺失 / 空 / 损坏文件. GPU 回归经 GAL 检查上传元信息, 无效格式, 尺寸和字节数, 同时提交普通, 奇数宽度和单像素上传. 采样用例覆盖 sampler 状态及无效输入, 跨类型重复编号, 阶段限制, 缺失 / 空 / 未知 / 错误类型资源, 跨设备纹理与采样器, 无序输入, texture-only 集合和绑定状态重置. 实际提交重叠纹理四边形与 UV 超出 0 到 1 的三角形, 覆盖帧槽复用, swapchain 重建及重新初始化.
+CPU 回归逐字节检查 PNG 解码, 通道顺序, 缺省 alpha 和顶部行顺序, 并检查带 alpha 的图像及 Unicode 路径, 缺失 / 空 / 损坏文件. GPU 回归经 GAL 检查上传元信息, 无效格式, 尺寸和字节数, 同时提交普通, 奇数宽度和单像素上传. 采样用例覆盖 sampler 状态及无效输入, 跨类型重复编号, 阶段限制, 缺失 / 空 / 未知 / 错误类型资源, 跨设备纹理与采样器, 无序输入, texture-only 集合和绑定状态重置. 实际提交纹理模型与 UV 超出 0 到 1 的三角形, 覆盖帧槽复用, swapchain 重建及重新初始化.
 
 GPU 测试执行实际采样并检查提交与 Vulkan validation, 不读回比对 GPU 图像内容. UV 方向, 过滤质量和图案仍需目视检查. 运行命令, Develop / Release 的 validation 差异及其余验证边界见 [编译与测试](../Building.md#编译与测试).

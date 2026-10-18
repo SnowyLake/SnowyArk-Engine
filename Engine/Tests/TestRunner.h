@@ -14,7 +14,12 @@ class GALTexture;
 class GALSampler;
 class ShaderLibrary;
 class Window;
-struct ShaderProbeDir;
+struct ShaderProbeDir
+{
+    std::filesystem::path directory;
+    /// Deletes only this exclusively created probe directory under Shaders/.
+    ~ShaderProbeDir();
+};
 
 struct GpuCleanupWait
 {
@@ -48,6 +53,7 @@ public:
     static void RunTransformChecks();
 
     static void RunImageChecks();
+    static void RunMeshChecks();
     static void ResizeTestWindow(Window& window, uint32_t width, uint32_t height);
 
     /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.

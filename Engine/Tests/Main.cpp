@@ -37,21 +37,15 @@
 
 namespace SnowyArk
 {
-struct ShaderProbeDir
+ShaderProbeDir::~ShaderProbeDir()
 {
-    std::filesystem::path directory;
-
-    /// Deletes only this exclusively created probe directory under `Shaders/`.
-    ~ShaderProbeDir()
+    if (directory.empty())
     {
-        if (directory.empty())
-        {
-            return;
-        }
-        std::error_code error;
-        std::filesystem::remove_all(directory, error);
+        return;
     }
-};
+    std::error_code error;
+    std::filesystem::remove_all(directory, error);
+}
 
 int TestRunner::s_Failures = 0;
 int TestRunner::s_ProbeSerial = 0;
@@ -159,6 +153,7 @@ void TestRunner::RunGpuChecks()
     RenderPipeline renderPipeline;
     std::unique_ptr<GALBuffer> vertexBuffer;
     std::unique_ptr<GALBuffer> indexBuffer;
+    std::unique_ptr<GALBuffer> shortIndexBuffer;
     std::unique_ptr<GALTexture> texture;
     std::unique_ptr<GALTexture> narrow;
     std::unique_ptr<GALTexture> single;
@@ -174,7 +169,7 @@ void TestRunner::RunGpuChecks()
     std::vector<std::unique_ptr<GALResourceSet>> resourceSets;
     GpuCleanupWait cleanup { *device };
     const bool initialized = renderPipeline.Initialize(*device, shaders, *swapChain);
-    Require(initialized, "Rectangle initializes");
+    Require(initialized, "Textured OBJ model initializes");
     if (!initialized)
     {
         return;
@@ -220,9 +215,11 @@ void TestRunner::RunGpuChecks()
 
     constexpr float vertices[] { -0.5f, -0.5f, 0, 1, 1, 1, 0, 2, 0.5f, -0.5f, 0, 1, 1, 1, 2, 2, 0, 0.5f, 0, 1, 1, 1, 1, 0 };
     constexpr uint32_t indices[] { 0, 1, 2 };
+    constexpr uint16_t shortIndices[] { 0, 1, 2 };
     const auto vertexBytes = std::as_bytes(std::span { vertices });
     vertexBuffer = device->CreateBuffer({ .usage = BufferUsage::Vertex, .initialData = vertexBytes });
     indexBuffer = device->CreateBuffer({ .usage = BufferUsage::Index, .initialData = std::as_bytes(std::span { indices }) });
+    shortIndexBuffer = device->CreateBuffer({ .usage = BufferUsage::Index, .initialData = std::as_bytes(std::span { shortIndices }) });
     Require(vertexBuffer->GetSize() == sizeof(vertices) && vertexBuffer->GetUsage() == BufferUsage::Vertex, "Buffer preserves size and usage");
     Require(device->CreateBuffer({}) == nullptr, "Empty upload is rejected");
     RequireThrows([&] { device->CreateBuffer({ .usage = static_cast<BufferUsage>(-1), .initialData = vertexBytes }); }, "Invalid usage is rejected");
@@ -420,7 +417,14 @@ void TestRunner::RunGpuChecks()
             commandBuffer->SetViewport({ .width = static_cast<float>(extent.width), .height = static_cast<float>(extent.height) });
             commandBuffer->SetScissor({ .width = extent.width, .height = extent.height });
             commandBuffer->SetVertexBuffer(*vertexBuffer);
-            commandBuffer->SetIndexBuffer(*indexBuffer, IndexType::UInt32);
+            if (rendered % device->GetFrameCount() == 0)
+            {
+                commandBuffer->SetIndexBuffer(*shortIndexBuffer, IndexType::UInt16);
+            }
+            else
+            {
+                commandBuffer->SetIndexBuffer(*indexBuffer, IndexType::UInt32);
+            }
             RequireThrows([&] { commandBuffer->DrawIndexed(4, 1); }, "Index range is validated inside a rendering pass");
             commandBuffer->DrawIndexed(3, 1);
             commandBuffer->EndRendering();
@@ -439,7 +443,7 @@ void TestRunner::RunGpuChecks()
             swapChain->Resize(window.GetWidth(), window.GetHeight());
         }
     }
-    Require(rendered == 8, "UInt16 and UInt32 draws survive frame-slot reuse and swapchain recreation");
+    Require(rendered == 8, "Model and triangle draws survive frame-slot reuse and swapchain recreation");
     device->WaitIdle();
     RunDepthChecks(*device, *swapChain, shaders, *texture, *sampler);
     textureResources.reset();
@@ -516,6 +520,7 @@ int main(const int argc, char* argv[])
 
     TestRunner::RunTransformChecks();
     TestRunner::RunImageChecks();
+    TestRunner::RunMeshChecks();
 
     if (argc == 2 && std::string_view(argv[1]) == "--gpu")
     {

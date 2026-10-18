@@ -42,6 +42,14 @@ add_custom_target(SnowyArkTestAssets
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${PROJECT_SOURCE_DIR}/Assets/Textures/Checker.png"
         "$<TARGET_FILE_DIR:SnowyArkTests>/Textures/Checker.png"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/Assets/Textures/VikingRoom.png"
+        "$<TARGET_FILE_DIR:SnowyArkTests>/Textures/VikingRoom.png"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:SnowyArkTests>/Models"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.obj"
+        "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.LICENSE.txt"
+        "$<TARGET_FILE_DIR:SnowyArkTests>/Models"
     DEPENDS SnowyArkTriangleShader SnowyArkTextureProbeShader
 )
 add_dependencies(SnowyArkTests SnowyArkTestAssets)

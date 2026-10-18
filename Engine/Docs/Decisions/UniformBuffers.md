@@ -35,7 +35,7 @@
 
 模型绕 Z 轴每秒转 90 度, 时间来自 `steady_clock`. 固定相机位于 `(2, 2, 2)`, 看向原点, Z 轴向上. 透视使用 45 度垂直视角, 近远平面为 0.1 和 10, 深度范围为 0 到 1, 宽高比取当前 swapchain extent. 这些小型矩阵构造只用于本 pass, 没有引入通用数学库或相机系统.
 
-视口取 `y = height`, `height = -height` 翻转 Y, 投影矩阵保持右手形式. 矩形使用 `FrontFace::CounterClockwise`, 与负高度视口对应; GAL 的 `GraphicsPipelineDesc::frontFace` 默认仍为 Clockwise, 旧的正高度视口调用方不受影响. 顶点和索引布局见 [顶点缓冲](VertexBuffers.md).
+视口取 `y = height`, `height = -height` 翻转 Y, 投影矩阵保持右手形式. 示例管线使用 `FrontFace::CounterClockwise`, 与负高度视口对应; GAL 的 `GraphicsPipelineDesc::frontFace` 默认仍为 Clockwise, 旧的正高度视口调用方不受影响. 顶点和索引布局见 [顶点缓冲](VertexBuffers.md).
 
 ## 当前范围
 

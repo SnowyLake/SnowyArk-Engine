@@ -16,16 +16,16 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 
 ## 当前状态
 
-项目已能在编辑器窗口中绘制两层透视旋转的纹理四边形, 通过深度测试处理遮挡. 每个在途帧槽持有独立的深度附件和 Uniform 缓冲, 支持窗口尺寸变化和最小化恢复. 窗口由 GLFW 创建, 渲染走 Vulkan 1.4 Dynamic Rendering, Shader 用 Slang 编成 SPIR-V. GAL 是虚函数形式的小型 RHI, 目前只有 Vulkan 后端, 支持 Uniform 与纹理资源绑定, RGBA8 sRGB 二维纹理上传, 独立采样器和 D32 / D16 深度附件. 已覆盖 Vulkan 教程的 Texture mapping 与 Depth buffering 章节. 模型加载, 编辑器 UI 和离线 ShaderCompiler 尚未实现.
+项目已能从 OBJ 文件加载 Viking room 模型, 完成顶点去重与 UInt32 索引上传, 在编辑器窗口中绘制带纹理和深度遮挡的旋转模型. 每个在途帧槽持有独立的深度附件和 Uniform 缓冲, 支持窗口尺寸变化和最小化恢复. 窗口由 GLFW 创建, 渲染走 Vulkan 1.4 Dynamic Rendering, Shader 用 Slang 编成 SPIR-V. GAL 是虚函数形式的小型 RHI, 目前只有 Vulkan 后端, 支持 Uniform 与纹理资源绑定, RGBA8 sRGB 二维纹理上传, 独立采样器和 D32 / D16 深度附件. 已覆盖 Vulkan 教程的 Texture mapping, Depth buffering 和 Loading models 章节. Mipmap, 材质系统, 编辑器 UI 和离线 ShaderCompiler 尚未实现.
 
-取图失败时跳过本帧, 最小化时等待窗口事件. 当前要求 surface 支持 `R8G8B8A8Srgb` 与 `SrgbNonlinear`. 窗口, GAL 和 Dynamic Rendering 的约定见 [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md). 几何上传见 [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md), 帧槽更新和资源绑定见 [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md), 文件解码, 上传与采样见 [纹理图像](Engine/Docs/Decisions/TextureImages.md), 深度附件与尺寸更新见 [深度缓冲](Engine/Docs/Decisions/DepthBuffering.md).
+取图失败时跳过本帧, 最小化时等待窗口事件. 当前要求 surface 支持 `R8G8B8A8Srgb` 与 `SrgbNonlinear`. 窗口, GAL 和 Dynamic Rendering 的约定见 [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md). 几何上传见 [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md), 帧槽更新和资源绑定见 [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md), 文件解码, 上传与采样见 [纹理图像](Engine/Docs/Decisions/TextureImages.md), 深度附件与尺寸更新见 [深度缓冲](Engine/Docs/Decisions/DepthBuffering.md), OBJ 导入与模型资产见 [模型加载](Engine/Docs/Decisions/ModelLoading.md).
 
 | 构建目标 | 当前内容 |
 | --- | --- |
-| `SnowyArk` | 引擎运行时静态库, 含窗口, GAL, 图像解码与上传, Uniform / 纹理资源绑定和深度测试 pass |
-| `SnowyArkEditor` | 打开窗口并绘制具有深度遮挡的旋转纹理四边形 |
+| `SnowyArk` | 引擎运行时静态库, 含窗口, GAL, 图像解码, OBJ 网格导入, Uniform / 纹理绑定和模型绘制 pass |
+| `SnowyArkEditor` | 打开窗口并绘制具有深度遮挡的旋转纹理模型 |
 | `SnowyArkShaderCompiler` | 离线 Shader 编译工具入口, 尚未实现编译功能 |
-| `SnowyArkTests` | 帧决策, 清理等待, 窗口尺寸, Shader 加载, 图像解码和矩阵回归; 可选 GPU 回归检查上传, 采样, 资源绑定, 深度遮挡和尺寸变化, 见 [编译与测试](Engine/Docs/Building.md#编译与测试) |
+| `SnowyArkTests` | 帧决策, 清理等待, 窗口尺寸, Shader 加载, 图像解码, OBJ 导入和矩阵回归; 可选 GPU 回归检查上传, 采样, 资源绑定, 深度遮挡和尺寸变化, 见 [编译与测试](Engine/Docs/Building.md#编译与测试) |
 
 ## 开始使用
 
@@ -42,12 +42,13 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 - [构建与运行](Engine/Docs/Building.md): 编译配置, 测试命令和 Rider 设置.
 - [工程结构](Engine/Docs/Architecture.md): 目录用途, 模块职责和依赖关系.
 - [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md): GLFW, GAL 虚接口, Slang 和 Dynamic Rendering.
-- [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md): 设备内上传, 顶点布局, 索引矩形.
+- [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md): 设备内上传, 顶点布局, 索引绘制.
 - [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md): 资源布局, 描述符绑定, 帧槽同步与 MVP.
 - [纹理图像](Engine/Docs/Decisions/TextureImages.md): 文件解码, GAL 纹理与采样器, 上传, 资源绑定和 Shader 采样.
 - [深度缓冲](Engine/Docs/Decisions/DepthBuffering.md): 深度附件, 管线状态, 每帧槽资源与遮挡验证.
+- [模型加载](Engine/Docs/Decisions/ModelLoading.md): OBJ 导入, 顶点去重, 网格上传和资产许可.
 - [AI 开发约定](AGENTS.md): AI 修改本项目时应遵循的代码, 构建和验证要求.
 
 ## 许可证
 
-本项目使用 [MIT License](LICENSE).
+引擎代码使用 [MIT License](LICENSE). Viking room 模型及配套纹理使用 CC BY 4.0, 作者与许可说明见 [VikingRoom.LICENSE.txt](Engine/Assets/Models/VikingRoom.LICENSE.txt).

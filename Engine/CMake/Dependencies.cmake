@@ -1,5 +1,6 @@
 find_package(glfw3 CONFIG REQUIRED)
 find_package(Stb REQUIRED)
+find_package(tinyobjloader CONFIG REQUIRED)
 # Header package version. Runtime still needs a 1.4 loader and GPU; see Building.md.
 find_package(Vulkan 1.4 REQUIRED)
 

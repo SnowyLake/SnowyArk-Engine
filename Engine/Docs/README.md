@@ -18,6 +18,7 @@
 | Uniform 缓冲, 资源集合, 帧槽与 MVP | [Uniform 缓冲](Decisions/UniformBuffers.md) |
 | 图像解码, GAL 纹理与采样器, 上传和 Shader 采样 | [纹理图像](Decisions/TextureImages.md) |
 | 深度附件, 深度测试, 帧槽资源与尺寸变化 | [深度缓冲](Decisions/DepthBuffering.md) |
+| OBJ 导入, 顶点去重, UInt32 网格与模型资产许可 | [模型加载](Decisions/ModelLoading.md) |
 | AI 修改代码, 验证结果和维护文档的要求 | [开发约定](../../AGENTS.md) |
 
 第一次接触项目时, 先阅读项目介绍, 再按构建文档配置环境. 修改代码前, 查看工程结构中对应模块的职责.
