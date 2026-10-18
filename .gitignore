@@ -49,6 +49,7 @@ vcpkg_installed/
 # IDE files
 .vs/
 .idea/
+.vscode/
 
 # Windows file explorer metadata
 Thumbs.db
