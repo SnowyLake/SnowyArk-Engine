@@ -1,6 +1,5 @@
 #include <Runtime/RenderPipeline/RenderPipeline.h>
 
-#include <cstddef>
 #include <span>
 #include <utility>
 
@@ -32,11 +31,6 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     {
         return false;
     }
-    static_assert(sizeof(MeshVertex) == 32);
-    static_assert(offsetof(MeshVertex, position) == 0);
-    static_assert(offsetof(MeshVertex, color) == 12);
-    static_assert(offsetof(MeshVertex, uv) == 24);
-
     const auto mesh = MeshData::LoadObj(Path::ExecutableDirectory() / "Models/VikingRoom.obj");
     const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/VikingRoom.png");
     auto texture = device.CreateTexture({ .extent = { image.width, image.height }, .initialData = image.pixels });

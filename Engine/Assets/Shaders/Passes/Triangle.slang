@@ -1,8 +1,8 @@
 struct RenderTransforms
 {
-    row_major float4x4 model;
-    row_major float4x4 view;
-    row_major float4x4 projection;
+    column_major float4x4 model;
+    column_major float4x4 view;
+    column_major float4x4 projection;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RenderTransforms> _Transforms;

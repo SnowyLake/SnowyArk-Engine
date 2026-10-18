@@ -16,7 +16,7 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 
 ## 当前状态
 
-项目已能从 OBJ 文件加载 Viking room 模型, 完成顶点去重与 UInt32 索引上传, 在编辑器窗口中绘制带纹理和深度遮挡的旋转模型. 每个在途帧槽持有独立的深度附件和 Uniform 缓冲, 支持窗口尺寸变化和最小化恢复. 窗口由 GLFW 创建, 渲染走 Vulkan 1.4 Dynamic Rendering, Shader 用 Slang 编成 SPIR-V. GAL 是虚函数形式的小型 RHI, 目前只有 Vulkan 后端, 支持 Uniform 与纹理资源绑定, RGBA8 sRGB 二维纹理上传, 独立采样器和 D32 / D16 深度附件. 已覆盖 Vulkan 教程的 Texture mapping, Depth buffering 和 Loading models 章节. Mipmap, 材质系统, 编辑器 UI 和离线 ShaderCompiler 尚未实现.
+项目已能从 OBJ 文件加载 Viking room 模型, 完成顶点去重与 UInt32 索引上传, 在编辑器窗口中绘制带纹理和深度遮挡的旋转模型. 顶点属性和 Uniform 使用 GLM 类型, GLM 负责模型, 视图和投影矩阵计算. 每个在途帧槽持有独立的深度附件和 Uniform 缓冲, 支持窗口尺寸变化和最小化恢复. 窗口由 GLFW 创建, 渲染走 Vulkan 1.4 Dynamic Rendering, Shader 用 Slang 编成 SPIR-V. GAL 是虚函数形式的小型 RHI, 目前只有 Vulkan 后端, 支持 Uniform 与纹理资源绑定, RGBA8 sRGB 二维纹理上传, 独立采样器和 D32 / D16 深度附件. 已覆盖 Vulkan 教程的 Texture mapping, Depth buffering 和 Loading models 章节. Mipmap, 材质系统, 编辑器 UI 和离线 ShaderCompiler 尚未实现.
 
 取图失败时跳过本帧, 最小化时等待窗口事件. 当前要求 surface 支持 `R8G8B8A8Srgb` 与 `SrgbNonlinear`. 窗口, GAL 和 Dynamic Rendering 的约定见 [第一个三角形相关决策](Engine/Docs/Decisions/FirstTriangle.md). 几何上传见 [顶点缓冲](Engine/Docs/Decisions/VertexBuffers.md), 帧槽更新和资源绑定见 [Uniform 缓冲](Engine/Docs/Decisions/UniformBuffers.md), 文件解码, 上传与采样见 [纹理图像](Engine/Docs/Decisions/TextureImages.md), 深度附件与尺寸更新见 [深度缓冲](Engine/Docs/Decisions/DepthBuffering.md), OBJ 导入与模型资产见 [模型加载](Engine/Docs/Decisions/ModelLoading.md).
 

@@ -49,7 +49,7 @@ public:
     /// Measures actual fragment visibility, including strict Less, disabled writes, and clearing on reuse.
     static void RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders, const GALTexture& texture, const GALSampler& sampler);
 
-    /// Checks the pass's row-major transform convention, camera, aspect ratio, and zero-to-one depth.
+    /// Checks the pass's column-major transform convention, camera, aspect ratio, and zero-to-one depth.
     static void RunTransformChecks();
 
     static void RunImageChecks();

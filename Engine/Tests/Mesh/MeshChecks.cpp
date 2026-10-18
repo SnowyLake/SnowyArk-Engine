@@ -1,12 +1,14 @@
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <TestRunner.h>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include <Runtime/Core/Path.h>
 #include <Runtime/Mesh/MeshData.h>
@@ -16,6 +18,11 @@ namespace SnowyArk
 
 void TestRunner::RunMeshChecks()
 {
+    constexpr MeshVertex vertex { .position = { 1, 2, 3 }, .color = { 0.25f, 0.5f, 0.75f }, .uv = { -0.5f, 2 } };
+    constexpr float expected[] { 1, 2, 3, 0.25f, 0.5f, 0.75f, -0.5f, 2 };
+    Require(std::ranges::equal(std::as_bytes(std::span { &vertex, 1 }), std::as_bytes(std::span { expected })), "GLM vertex bytes preserve the 32-byte position/color/UV layout");
+    const MeshVertex defaults;
+    Require(defaults.position == glm::vec3(0) && defaults.color == glm::vec3(1) && defaults.uv == glm::vec2(0), "Default vertex has zero position/UV and white color");
     ShaderProbeDir probe;
     Require(CreateUniqueProbeDir(probe), "Exclusive OBJ probe directory can be created");
     if (probe.directory.empty())
@@ -40,9 +47,9 @@ void TestRunner::RunMeshChecks()
     Require(basic.vertices.size() == 3 && basic.indices == std::vector<uint32_t> { 0, 1, 2 }, "Triangle preserves winding and first-use order");
     if (basic.vertices.size() == 3)
     {
-        Require(basic.vertices[1].position == std::array<float, 3> { 1, 0, 0 }, "OBJ positions remain unchanged");
-        Require(basic.vertices[0].uv == std::array<float, 2> { 0, 1 } && basic.vertices[2].uv == std::array<float, 2> { 0, 0 }, "OBJ V flips once for top-row-first images");
-        Require(std::ranges::all_of(basic.vertices, [](const MeshVertex& vertex) { return vertex.color == std::array<float, 3> { 1, 1, 1 }; }), "Imported vertex colors are white");
+        Require(basic.vertices[1].position == glm::vec3(1, 0, 0), "OBJ positions remain unchanged");
+        Require(basic.vertices[0].uv == glm::vec2(0, 1) && basic.vertices[2].uv == glm::vec2(0, 0), "OBJ V flips once for top-row-first images");
+        Require(std::ranges::all_of(basic.vertices, [](const MeshVertex& vertex) { return vertex.color == glm::vec3(1); }), "Imported vertex colors are white");
     }
     write(std::string(triangle) + "v -0 0 0\nvt -0 0\no second\nf 4/4 2/2 3/3\n");
     const auto duplicate = MeshData::LoadObj(path);
@@ -52,7 +59,7 @@ void TestRunner::RunMeshChecks()
     Require(seam.vertices.size() == 4 && seam.indices == std::vector<uint32_t> { 0, 1, 2, 3, 1, 2 }, "UV seams retain distinct vertices");
     if (seam.vertices.size() == 4)
     {
-        Require(seam.vertices[3].uv == std::array<float, 2> { 2, 2 }, "UVs outside zero-to-one are not clamped");
+        Require(seam.vertices[3].uv == glm::vec2(2, 2), "UVs outside zero-to-one are not clamped");
     }
     write("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf -4/-4 -3/-3 -2/-2 -1/-1\n");
     const auto quad = MeshData::LoadObj(path);
@@ -63,7 +70,7 @@ void TestRunner::RunMeshChecks()
         const auto& a = quad.vertices.at(quad.indices[index]).position;
         const auto& b = quad.vertices.at(quad.indices[index + 1]).position;
         const auto& c = quad.vertices.at(quad.indices[index + 2]).position;
-        const float cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        const float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         Require(cross > 0, "Triangulation preserves winding");
         twiceArea += cross;
     }

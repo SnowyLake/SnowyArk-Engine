@@ -20,7 +20,7 @@ GAL 约定调用成功返回时初始数据已可用于绘制, 不暴露队列�
 
 ## 顶点布局写在管线描述里
 
-`GraphicsPipelineDesc` 的 `vertexBindings` 和 `vertexAttributes` 只在 `CreateGraphicsPipeline` 期间借用. 模型使用一个 per-vertex binding, stride 是 32 字节. location 0 是 `R32G32B32Sfloat` 位置, location 1 是 `R32G32B32Sfloat` 颜色, location 2 是 `R32G32Sfloat` UV, 字节偏移分别为 0, 12, 24, 与 `Triangle.slang` 的 `[[vk::location]]` 一致.
+`GraphicsPipelineDesc` 的 `vertexBindings` 和 `vertexAttributes` 只在 `CreateGraphicsPipeline` 期间借用. 模型使用一个 per-vertex binding, stride 是 32 字节. `MeshVertex` 的位置和颜色使用 `glm::vec3`, UV 使用 `glm::vec2`; 管线以 `sizeof(MeshVertex)` 和 `offsetof` 获取 stride 与字段偏移. location 0 是 `R32G32B32Sfloat` 位置, location 1 是 `R32G32B32Sfloat` 颜色, location 2 是 `R32G32Sfloat` UV, 字节偏移分别为 0, 12, 24, 与 `Triangle.slang` 的 `[[vk::location]]` 一致.
 
 创建管线时检查 binding / location 唯一性, 属性引用的 binding 是否存在, input rate 是否有效, 以及设备对数量, 编号, stride, offset 和顶点格式的支持. 不符合时抛出异常. Shader 输入与布局的对应关系仍由调用方保证, 当前没有 Shader 反射.
 

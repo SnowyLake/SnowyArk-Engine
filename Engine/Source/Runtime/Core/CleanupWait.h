@@ -20,31 +20,19 @@ public:
         }
         catch (const std::exception& exception)
         {
-            try
+            std::fputs("Failed to wait for the GPU during cleanup", stderr);
+            const char* const detail = exception.what();
+            if (detail != nullptr && detail[0] != '\0')
             {
-                std::fputs("Failed to wait for the GPU during cleanup", stderr);
-                const char* const detail = exception.what();
-                if (detail != nullptr && detail[0] != '\0')
-                {
-                    std::fputs(": ", stderr);
-                    std::fputs(detail, stderr);
-                }
-                std::fputc('\n', stderr);
+                std::fputs(": ", stderr);
+                std::fputs(detail, stderr);
             }
-            catch (...)
-            {
-            }
+            std::fputc('\n', stderr);
             return false;
         }
         catch (...)
         {
-            try
-            {
-                std::fputs("Failed to wait for the GPU during cleanup.\n", stderr);
-            }
-            catch (...)
-            {
-            }
+            std::fputs("Failed to wait for the GPU during cleanup.\n", stderr);
             return false;
         }
     }

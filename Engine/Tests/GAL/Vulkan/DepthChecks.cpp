@@ -9,6 +9,8 @@
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/Vulkan/VulkanCommandBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanTexture.h>
+#include <Runtime/Mesh/MeshData.h>
+#include <Runtime/RenderPipeline/RenderTransforms.h>
 #include <Runtime/Shader/ShaderLibrary.h>
 
 namespace SnowyArk
@@ -38,9 +40,9 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
         depthDesc.usage = static_cast<TextureUsage>(-1);
         RequireThrows([&] { device.CreateTexture(depthDesc); }, "Invalid texture usage is rejected");
 
-        constexpr float vertices[] {
-            -0.5f, -0.5f, 0.25f, 1, 1, 1, 0, 1, 0.5f, -0.5f, 0.25f, 1, 1, 1, 1, 1, 0, 0.5f, 0.25f, 1, 1, 1, 0.5f, 0,
-            -0.5f, -0.5f, 0.75f, 1, 1, 1, 0, 1, 0.5f, -0.5f, 0.75f, 1, 1, 1, 1, 1, 0, 0.5f, 0.75f, 1, 1, 1, 0.5f, 0,
+        constexpr MeshVertex vertices[] {
+            { .position = { -0.5f, -0.5f, 0.25f }, .uv = { 0, 1 } }, { .position = { 0.5f, -0.5f, 0.25f }, .uv = { 1, 1 } }, { .position = { 0, 0.5f, 0.25f }, .uv = { 0.5f, 0 } },
+            { .position = { -0.5f, -0.5f, 0.75f }, .uv = { 0, 1 } }, { .position = { 0.5f, -0.5f, 0.75f }, .uv = { 1, 1 } }, { .position = { 0, 0.5f, 0.75f }, .uv = { 0.5f, 0 } },
         };
         auto vertexBuffer = device.CreateBuffer({ .usage = BufferUsage::Vertex, .initialData = std::as_bytes(std::span { vertices }) });
         constexpr VertexBinding vertexBinding { .stride = 32 };
@@ -81,8 +83,23 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
         auto disabledResources = device.CreateResourceSet(*disabled, {}, std::span { &sampled, 1 });
         auto colorResources = device.CreateResourceSet(*colorOnly, {}, std::span { &sampled, 1 });
         auto alternateResources = device.CreateResourceSet(*alternate, {}, std::span { &sampled, 1 });
+        glm::mat4 translated(1.0f);
+        translated[3][0] = 0.25f;
+        const RenderTransforms transforms { .model = translated, .view = translated, .projection = translated };
+        auto uniform = device.CreateBuffer({ .usage = BufferUsage::Uniform, .initialData = std::as_bytes(std::span { &transforms, 1 }), .size = sizeof(transforms) });
+        constexpr ResourceBinding transformLayout[] {
+            { .binding = 0, .type = ResourceType::UniformBuffer, .stages = ShaderStages::Vertex },
+            layout,
+        };
+        auto transformDesc = desc;
+        transformDesc.shaderSpirv = shaders.GetSpirv("Passes/Triangle.spv");
+        transformDesc.resourceBindings = transformLayout;
+        transformDesc.depth = { .format = format };
+        auto transformPipeline = device.CreateGraphicsPipeline(transformDesc);
+        const UniformBufferBinding uniformBinding { .binding = 0, .buffer = uniform.get(), .size = sizeof(transforms) };
+        auto transformResources = device.CreateResourceSet(*transformPipeline, std::span { &uniformBinding, 1 }, std::span { &sampled, 1 });
         const auto nativeDevice = dynamic_cast<const VulkanTexture&>(*depth).GetDevice();
-        auto queries = nativeDevice.createQueryPoolUnique({ .queryType = vk::QueryType::eOcclusion, .queryCount = 8 });
+        auto queries = nativeDevice.createQueryPoolUnique({ .queryType = vk::QueryType::eOcclusion, .queryCount = 9 });
         GpuCleanupWait cleanup { device };
         uint32_t rendered = 0;
         for (uint32_t attempt = 0; attempt < 16 && rendered < 2; ++attempt)
@@ -93,7 +110,7 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
                 continue;
             }
             const auto native = dynamic_cast<VulkanCommandBuffer&>(*commands).GetHandle();
-            native.resetQueryPool(*queries, rendered == 0 ? 0u : 4u, 4);
+            native.resetQueryPool(*queries, rendered == 0 ? 0u : 4u, rendered == 0 ? 9u : 4u);
             commands->TransitionToColorTarget();
             commands->BeginRendering({});
             commands->SetPipeline(*pipeline);
@@ -131,6 +148,10 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
                 draw(1, *pipeline, *resources, true);
                 draw(2, *pipeline, *resources, false);
                 draw(3, *disabled, *disabledResources, true);
+                // Only the correctly translated triangle reaches this region; transposing any MVP matrix misses it.
+                commands->SetScissor(
+                    { .x = static_cast<int32_t>(extent.width * 98 / 100), .y = static_cast<int32_t>(extent.height * 28 / 100), .width = extent.width / 100, .height = extent.height / 100 });
+                draw(8, *transformPipeline, *transformResources, false);
             }
             else
             {
@@ -151,13 +172,14 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
         Require(rendered == 2, "Depth probe submits both passes");
         if (rendered == 2)
         {
-            uint64_t visible[8] {};
-            const auto result = nativeDevice.getQueryPoolResults(*queries, 0, 8, sizeof(visible), visible, sizeof(uint64_t), vk::QueryResultFlagBits::e64);
+            uint64_t visible[9] {};
+            const auto result = nativeDevice.getQueryPoolResults(*queries, 0, 9, sizeof(visible), visible, sizeof(uint64_t), vk::QueryResultFlagBits::e64);
             Require(result == vk::Result::eSuccess, "Depth visibility queries are available after completion");
             Require(visible[0] > 0 && visible[1] == 0 && visible[2] == 0, "Less rejects farther and equal-depth geometry");
             Require(visible[3] > 0, "Disabling depth testing makes farther geometry visible");
             Require(visible[4] > 0 && visible[5] > 0 && visible[6] > 0, "Reuse clears depth, read-only testing does not write, and nearer geometry passes");
             Require(visible[7] == 0, "Read-only depth testing still rejects occluded geometry");
+            Require(visible[8] > 0, "GLM Uniform matrices reach the expected screen region through the production shader");
             Log::Info("Depth visibility probe passed for {}.", format == Format::D32Sfloat ? "D32Sfloat" : "D16Unorm");
         }
     }

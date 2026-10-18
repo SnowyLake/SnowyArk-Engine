@@ -989,15 +989,9 @@ VKAPI_ATTR vk::Bool32 VKAPI_CALL VulkanDevice::DebugCallback(const vk::DebugUtil
     }
     catch (...)
     {
-        try
-        {
-            std::fputs("Vulkan: ", stderr);
-            std::fputs(message, stderr);
-            std::fputc('\n', stderr);
-        }
-        catch (...)
-        {
-        }
+        std::fputs("Vulkan: ", stderr);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
     }
     return vk::False;
 }

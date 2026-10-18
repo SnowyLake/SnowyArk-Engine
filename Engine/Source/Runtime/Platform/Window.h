@@ -63,7 +63,7 @@ public:
     void Destroy();
 
 private:
-    /// Updates the framebuffer size stored on the Window that owns `glfwWindow`. Exceptions are contained because GLFW invokes this through a C ABI.
+    /// Updates the framebuffer size on the Window registered as the GLFW user pointer before this callback is installed.
     static void OnFramebufferSize(void* glfwWindow, int width, int height);
 
     void* m_GlfwWindow = nullptr;

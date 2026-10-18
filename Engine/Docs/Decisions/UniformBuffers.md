@@ -31,9 +31,11 @@
 
 ## 矩阵与画面
 
-`RenderTransforms` 属于 `RenderPipeline`, 不属于 GAL. 它保存三个行主序 4x4 矩阵, 总大小为 192 字节, 字节偏移为 0, 64, 128. Slang 显式写 `row_major`, 以 `mul(projection, mul(view, mul(model, position)))` 变换顶点. 当前 Slang 编译器在 SPIR-V 中用转置的矩阵表示, 因此输出是 `ColMajor` 装饰配合 `OpVectorTimesMatrix`; 不能只看装饰名称判断 CPU 布局. 矩阵 stride 为 16 字节.
+`RenderTransforms` 属于 `RenderPipeline`, 不属于 GAL. Uniform 直接保存三个列主序 `glm::mat4`, 结构对齐为 16 字节, 总大小为 192 字节, 字段偏移为 0, 64, 128. 类型旁的编译期检查约束总大小, 上传时直接使用对象字节. Slang 显式写 `column_major`, 以 `mul(projection, mul(view, mul(model, position)))` 变换顶点. 当前 Slang 编译器在 SPIR-V 中用转置的矩阵表示, 因此输出是 `RowMajor` 装饰配合 `OpVectorTimesMatrix`; 不能只看装饰名称判断 CPU 布局. 矩阵 stride 为 16 字节.
 
-模型绕 Z 轴每秒转 90 度, 时间来自 `steady_clock`. 固定相机位于 `(2, 2, 2)`, 看向原点, Z 轴向上. 透视使用 45 度垂直视角, 近远平面为 0.1 和 10, 深度范围为 0 到 1, 宽高比取当前 swapchain extent. 这些小型矩阵构造只用于本 pass, 没有引入通用数学库或相机系统.
+模型绕 Z 轴每秒转 90 度, 时间来自 `steady_clock`. 固定相机位于 `(2, 2, 2)`, 看向原点, Z 轴向上. 透视使用 45 度垂直视角, 近远平面为 0.1 和 10, 深度范围为 0 到 1, 宽高比取当前 swapchain extent.
+
+`RenderTransforms::Create` 使用 GLM 的 `rotate`, `lookAtRH` 和 `perspectiveRH_ZO` 构造矩阵, 显式选择右手坐标系和 0 到 1 的深度范围, 不依赖 GLM 的默认投影配置. 矩阵以 `[column][row]` 访问, 直接赋给 Uniform 字段, 不做数组打包或转置. 公开头文件使用 GLM 类型, 依赖传播见 [CMake 维护](../Building.md#cmake-维护). 当前尚未引入通用 Math 模块或相机系统. 这些计算只使用栈上对象, 不增加每帧动态分配或 GPU 等待.
 
 视口取 `y = height`, `height = -height` 翻转 Y, 投影矩阵保持右手形式. 示例管线使用 `FrontFace::CounterClockwise`, 与负高度视口对应; GAL 的 `GraphicsPipelineDesc::frontFace` 默认仍为 Clockwise, 旧的正高度视口调用方不受影响. 顶点和索引布局见 [顶点缓冲](VertexBuffers.md).
 
@@ -41,4 +43,4 @@
 
 当前只有 set 0 和非数组 Uniform / 采样纹理 binding, 每个不可变资源集合独占一个 descriptor pool. 这足够覆盖当前少量帧资源, 材质数量使 pool 创建成本明显时再共享池. 多 set, 动态偏移, 描述符数组, Shader 反射以及跨管线布局共享均未实现. 图像上传, 采样器和纹理绑定见 [纹理图像](TextureImages.md).
 
-CPU 测试检查旋转, 相机位置, 投影宽高比和深度范围. GPU 回归检查缓冲写入, 集合匹配, 绑定状态重置, 帧槽复用和 swapchain 重建. 命令及验证边界见 [编译与测试](../Building.md#编译与测试).
+CPU 测试检查旋转, 相机位置, 投影宽高比和深度范围, 并用固定参考值逐元素检查三个 GLM 矩阵, 覆盖非整象限旋转, 四秒周期和负时间. GPU 回归检查缓冲写入, 集合匹配, 绑定状态重置, 帧槽复用和 swapchain 重建. 矩阵布局探针通过生产 Shader 绘制三角形, 三个 Uniform 矩阵各施加一次 X 平移, 用限定屏幕区域内的 occlusion query 检查可见样本; 任一矩阵按相反布局解释都会错过该区域. 探针复用深度回归的查询设施, 不比较整幅画面像素. 命令及验证边界见 [编译与测试](../Building.md#编译与测试).

@@ -1,22 +1,26 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <vector>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 namespace SnowyArk
 {
 
 struct MeshVertex
 {
-    std::array<float, 3> position {};
-    std::array<float, 3> color { 1.0f, 1.0f, 1.0f };
-    std::array<float, 2> uv {};
+    glm::vec3 position { 0.0f };
+    glm::vec3 color { 1.0f };
+    glm::vec2 uv { 0.0f };
 
     bool operator==(const MeshVertex&) const = default;
 };
+
+static_assert(sizeof(MeshVertex) == 32, "Vertex input requires tightly packed float3/float3/float2 attributes.");
 
 struct MeshData
 {

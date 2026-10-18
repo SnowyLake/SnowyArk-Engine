@@ -16,7 +16,7 @@
 另外需要:
 
 - LunarG Vulkan SDK 1.4 或更高版本, 默认装在 `C:\VulkanSDK\<version>`. 安装后确认系统环境变量 `VULKAN_SDK` 已设置, `%VULKAN_SDK%\Bin` 在 `PATH` 中, 并且 `slangc.exe` 可运行. CMake 用 `find_package(Vulkan 1.4)` 检查 SDK 头文件版本. 通过这项检查只说明编译用的 headers 至少是 1.4. SDK 不安 GPU 驱动, 运行时的 loader 和 GPU 仍可能低于 1.4. 运行编辑器要求 loader 和 GPU 都报告 Vulkan 1.4, 可在 `vulkaninfo` 里看各设备的 `apiVersion`. 装完后必须重启终端和 Rider, 否则 CMake 看不到这些变量.
-- vcpkg, 本机设置 `VCPKG_ROOT`. 共享 Preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式. 当前清单在 `Engine/vcpkg.json`, 依赖 `glfw3`, `stb` 和 `tinyobjloader`. MSVC 开发者命令行可能会把 `VCPKG_ROOT` 改成 Visual Studio 自带的 vcpkg; 若要用自己的克隆, 在调用 `vcvars` 之后重新设置 `VCPKG_ROOT`.
+- vcpkg, 本机设置 `VCPKG_ROOT`. 共享 Preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式. 当前清单在 `Engine/vcpkg.json`, 依赖 `glfw3`, `glm`, `stb` 和 `tinyobjloader`. MSVC 开发者命令行可能会把 `VCPKG_ROOT` 改成 Visual Studio 自带的 vcpkg; 若要用自己的克隆, 在调用 `vcvars` 之后重新设置 `VCPKG_ROOT`.
 
 `Engine/CMakeLists.txt` 是引擎的构建入口. 共享配置位于 `Engine/CMakePresets.json`, CMake 辅助文件位于 `Engine/CMake/`, 依赖清单位于 `Engine/vcpkg.json`.
 
@@ -39,11 +39,11 @@ ctest --preset Release
 
 `BUILD_TESTING` 控制是否生成 `SnowyArkTests`. test preset 在未发现测试时会报错. 默认测试检查 `AcquiredFrameAction::Decide` 的 Success / Suboptimal / 连续 OutOfDate, `CleanupWait::TryWait` 在成功, `std::exception` 和非 `std::exception` 时不向外抛出, `Window::Create` 拒绝宽或高为 0 以及大于 `INT_MAX` 的初始尺寸 (这些路径不调用 `glfwInit`), 以及 `ShaderLibrary::Load` 在独占探测子目录中拒绝缺失 / 空 / 非 4 字节倍数文件, 并检查同路径再次 Load 会替换内容.
 
-矩阵回归检查行主序旋转, 固定相机的位置变换, 宽高比变化, 近远平面到 0/1 深度的映射, 以及零 extent 和非有限时间的拒绝路径.
+矩阵回归检查 GLM 旋转, 固定相机的位置变换, 宽高比变化, 近远平面到 0/1 深度的映射, 以及零 extent 和非有限时间的拒绝路径. 固定参考值覆盖三个矩阵的全部元素, 检查非整象限旋转, 四秒周期, 负时间和投影 Y 方向.
 
 图像回归逐字节检查 RGB PNG 转 RGBA 的像素, 默认 alpha 和行顺序, 带 alpha 图像的像素及 Unicode 文件路径, 并拒绝缺失, 空和损坏文件. 测试临时文件使用独占探测子目录, 退出时清理.
 
-模型回归检查 OBJ 三角化, 多 shape, 负索引, 精确值去重, UV 接缝与 V 翻转, 非法属性和索引, 以及 65,538 个唯一顶点的 UInt32 索引范围. 模型和纹理资产通过实际示例初始化参与 GPU 回归, 详细边界见 [模型加载](Decisions/ModelLoading.md#验证).
+模型回归逐字节检查 GLM 顶点的 32 字节布局和默认字段值, 并检查 OBJ 三角化, 多 shape, 负索引, 精确值去重, UV 接缝与 V 翻转, 非法属性和索引, 以及 65,538 个唯一顶点的 UInt32 索引范围. 模型和纹理资产通过实际示例初始化参与 GPU 回归, 详细边界见 [模型加载](Decisions/ModelLoading.md#验证).
 
 具备 Vulkan 1.4 GPU 和桌面窗口环境时, 可启用 GPU 回归 (在 `Engine/` 下执行, Release 同理):
 
@@ -55,7 +55,7 @@ ctest --preset Develop
 
 `SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt32 模型和 UInt16 / UInt32 color-only 三角形, 覆盖帧槽复用, 实际窗口尺寸变化及零尺寸跳帧后的恢复. 深度回归使用测试内的 Vulkan occlusion query 检查 Less 遮挡, 测试与写入开关, 以及图像重用时的清除, 详见 [深度缓冲](Decisions/DepthBuffering.md#示例与验证). 构建测试目标时同步更新其 Shader 副本. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查: 初始化时检查并启用 `VK_EXT_debug_utils`, 以及由 `VK_LAYER_KHRONOS_validation` 提供的 `VK_EXT_validation_features`; 缺少所需 layer 或扩展时明确报错. Release 不启用这些诊断功能.
 
-Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编号和阶段, 集合中的空指针 / 错误用途 / 缺失或未知 binding / 无效范围, 创建管线身份不匹配, 缺失资源的 draw, 以及重新绑定管线后的状态重置. 每帧依据已完成的槽更新独立 UBO, 并通过真实 GPU 提交覆盖复用和重建.
+Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编号和阶段, 集合中的空指针 / 错误用途 / 缺失或未知 binding / 无效范围, 创建管线身份不匹配, 缺失资源的 draw, 以及重新绑定管线后的状态重置. 每帧依据已完成的槽更新独立 UBO, 并通过真实 GPU 提交覆盖复用和重建. GLM Uniform 布局探针使用生产 Shader 和 occlusion query 验证平移后的几何体到达预期屏幕区域, 详见 [矩阵与画面](Decisions/UniformBuffers.md#矩阵与画面).
 
 纹理用例检查同步上传后的元信息, 零尺寸, 超限尺寸, 无效格式以及不足或多余的初始字节; 实际提交普通, 奇数宽度和单像素图像上传. 采样用例检查 Linear / Repeat, Nearest / ClampToEdge, 各向异性上限, 非法过滤 / 地址模式 / 非有限值, 以及纹理集合的完整性, 类型, 阶段和跨设备限制. texture-only 与混合布局均执行实际采样, 检查重绑定后的资源状态, 帧槽复用和 swapchain 重建. 图像资源与采样约定见 [纹理图像](Decisions/TextureImages.md).
 
@@ -152,7 +152,7 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 - Runtime, Editor, ShaderCompiler 和 Tests 各自在目标目录内用 `GLOB_RECURSE CONFIGURE_DEPENDS` 收集 `.cpp` 和 `.h`. 新增普通源文件不需要逐项登记. 收集范围限定在各目标目录内, 不扫描整个 `Source/`, ThirdParty, 资产或构建目录. Slang 源文件在 `Engine/Assets/Shaders/`, 由 `Engine/CMake/Shaders.cmake` 显式登记并调用 `slangc`.
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
-- C++20 要求由 `SnowyArkProjectOptions` 声明, Runtime 通过 `PUBLIC` 依赖传递给使用方. Editor 和 Tests 从 Runtime 继承, 独立 ShaderCompiler 直接引用. `SnowyArkWarnings` 只由项目目标私有使用, 不应用到第三方目标. `glfw` 和 `Vulkan::Vulkan` 是 Runtime 的 `PRIVATE` 使用依赖; Tests 为隔离的后端深度探针单独私有链接 `Vulkan::Vulkan`, 不将 Vulkan 类型引入上层引擎接口. `SnowyArk` 是静态库, 链接时仍会把它们传给 Editor 和 Tests. stb 的 include 目录以 `SYSTEM PRIVATE` 加入 Runtime, 不传播到公开头文件. `tinyobjloader::tinyobjloader` 同样由 Runtime 私有链接, OBJ 类型只出现在 Mesh 实现中. 依赖可见性遵循 [CMake target 规则](https://cmake.org/cmake/help/latest/guide/tutorial/In-Depth%20CMake%20Target%20Commands.html).
+- C++20 要求由 `SnowyArkProjectOptions` 声明, Runtime 通过 `PUBLIC` 依赖传递给使用方. Editor 和 Tests 从 Runtime 继承, 独立 ShaderCompiler 直接引用. `SnowyArkWarnings` 只由项目目标私有使用, 不应用到第三方目标. `glfw` 和 `Vulkan::Vulkan` 是 Runtime 的 `PRIVATE` 使用依赖; Tests 为隔离的后端深度探针单独私有链接 `Vulkan::Vulkan`, 不将 Vulkan 类型引入上层引擎接口. `SnowyArk` 是静态库, 链接时仍会把它们传给 Editor 和 Tests. stb 的 include 目录以 `SYSTEM PRIVATE` 加入 Runtime, 不传播到公开头文件. `tinyobjloader::tinyobjloader` 同样由 Runtime 私有链接, OBJ 类型只出现在 Mesh 实现中. GLM 通过 `glm::glm-header-only` 作为 Runtime 的 `PUBLIC` 依赖, 为包含 Uniform 公开头文件的调用方传递头文件使用要求; 矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md#矩阵与画面). 依赖可见性遵循 [CMake target 规则](https://cmake.org/cmake/help/latest/guide/tutorial/In-Depth%20CMake%20Target%20Commands.html).
 - 保留上文列出的两份构建配置. 优化参数, 调试信息和 `NDEBUG` 由 CMake 的标准 build type 管理, 不手工覆盖全局编译器 flags.
 
 自动收集是本项目为减少清单维护作出的取舍. [CMake 官方仍推荐显式列出源文件](https://cmake.org/cmake/help/latest/command/file.html#glob), 因为目录扫描有构建开销, 且 `CONFIGURE_DEPENDS` 不保证兼容所有生成器. 更换生成器时需要重新验证源码自动发现; 若扫描成本影响构建速度, 再改用显式清单.

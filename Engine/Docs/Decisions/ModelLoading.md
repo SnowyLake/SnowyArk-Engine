@@ -16,7 +16,7 @@
 
 ## CPU 网格与导入规则
 
-`MeshData::LoadObj(const std::filesystem::path&)` 返回拥有数据的值对象, 包含 `vertices` 和 `indices`. `MeshVertex` 保存 float3 位置, float3 颜色和 float2 UV, 布局为 32 字节, 字段偏移为 0, 12, 24. `MeshData` 不依赖 GAL, Vulkan 或 RenderPipeline.
+`MeshData::LoadObj(const std::filesystem::path&)` 返回拥有数据的值对象, 包含 `vertices` 和 `indices`. `MeshVertex` 使用 `glm::vec3` 保存位置和颜色, 使用 `glm::vec2` 保存 UV, 布局为 32 字节, 字段偏移为 0, 12, 24. 默认位置和 UV 为零, 颜色为白色. 顶点直接按对象字节上传, 不做格式转换; 类型旁的编译期检查约束总大小, 字段顺序和紧密排列由 CPU 字节回归验证. `MeshData` 不依赖 GAL, Vulkan 或 RenderPipeline.
 
 文件通过原生路径的 `ifstream` 读取, 再交给 `ObjReader::ParseFromString`, 支持 Windows Unicode 路径. 输入文件必须非空且不超过 `INT_MAX` 字节. 字符串解析只使用提供的内容, 不沿 `mtllib` 路径打开外部文件. 解析失败抛出异常; tinyobjloader 的非致命警告会写入日志, 包括材质未导入等情况.
 
@@ -52,8 +52,8 @@ UV 翻转只发生在导入边界, 与 `ImageData` 的顶部首行像素约定�
 
 ## 验证
 
-CPU 测试检查三角形顺序, 白色顶点色, V 翻转, 跨 shape / 源索引的值去重, 正负零, UV 接缝和超范围 UV, 四边形三角化的面积与 winding, 负索引, Unicode 路径, 忽略 MTL 和点线. 错误用例覆盖缺失 / 空 / 无几何文件, 缺失 UV, 越界或非法索引, 以及非有限输出属性.
+CPU 测试逐字节检查 GLM 顶点与 32 字节位置 / 颜色 / UV 格式一致, 检查默认字段值, 三角形顺序, 白色顶点色, V 翻转, 跨 shape / 源索引的值去重, 正负零, UV 接缝和超范围 UV, 四边形三角化的面积与 winding, 负索引, Unicode 路径, 忽略 MTL 和点线. 错误用例覆盖缺失 / 空 / 无几何文件, 缺失 UV, 越界或非法索引, 以及非有限输出属性.
 
 合成用例生成 65,538 个唯一顶点, 验证索引值超过 UInt16 范围后仍保留. 部署的 Viking room 本身也参与 CPU 加载, 去重和索引范围检查, 不把它当作大索引范围的验证依据.
 
-GPU 回归经过实际示例初始化和绘制, 在模型与测试三角形间交替, 保留 UInt16 / UInt32 索引覆盖及已有深度遮挡查询, 窗口尺寸变化, 零尺寸恢复和重新初始化检查. 测试不比对最终图像像素, 模型纹理朝向和完整画面仍需目视验收. 运行命令见 [编译与测试](../Building.md#编译与测试).
+GPU 回归经过实际示例初始化和绘制, 在模型与测试三角形间交替, 测试三角形也直接上传 `MeshVertex` 数据, 保留 UInt16 / UInt32 索引覆盖及已有深度遮挡查询, 窗口尺寸变化, 零尺寸恢复和重新初始化检查. 测试不比对最终图像像素, 模型纹理朝向和完整画面仍需目视验收. 运行命令见 [编译与测试](../Building.md#编译与测试).

@@ -19,14 +19,11 @@ std::size_t MeshData::VertexHash::operator()(const MeshVertex& vertex) const
 {
     std::size_t result = 0;
     const auto combine = [&](const float value) { result ^= std::hash<float> {}(value) + 0x9e3779b9u + (result << 6) + (result >> 2); };
-    for (const auto value : vertex.position)
-    {
-        combine(value);
-    }
-    for (const auto value : vertex.uv)
-    {
-        combine(value);
-    }
+    combine(vertex.position.x);
+    combine(vertex.position.y);
+    combine(vertex.position.z);
+    combine(vertex.uv.x);
+    combine(vertex.uv.y);
     return result;
 }
 
@@ -89,8 +86,7 @@ MeshData MeshData::LoadObj(const std::filesystem::path& path)
                 .position = { attributes.vertices[position], attributes.vertices[position + 1], attributes.vertices[position + 2] },
                 .uv = { attributes.texcoords[uv], 1.0f - attributes.texcoords[uv + 1] },
             };
-            if (std::ranges::any_of(vertex.position, [](const float value) { return !std::isfinite(value); }) ||
-                std::ranges::any_of(vertex.uv, [](const float value) { return !std::isfinite(value); }))
+            if (!std::isfinite(vertex.position.x) || !std::isfinite(vertex.position.y) || !std::isfinite(vertex.position.z) || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y))
             {
                 Log::Fatal("OBJ positions and UVs must be finite: {}", path.string());
             }

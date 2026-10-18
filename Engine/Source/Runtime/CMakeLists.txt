@@ -22,6 +22,7 @@ target_link_libraries(
     SnowyArk
     PUBLIC
         SnowyArkProjectOptions
+        glm::glm-header-only
     PRIVATE
         glfw
         tinyobjloader::tinyobjloader

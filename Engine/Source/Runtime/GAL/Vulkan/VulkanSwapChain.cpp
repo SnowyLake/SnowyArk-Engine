@@ -5,7 +5,6 @@
 #include <utility>
 #include <vector>
 
-#include <Runtime/Core/Assert.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/GAL/Vulkan/VulkanUtils.h>
 
@@ -51,19 +50,16 @@ vk::SwapchainKHR VulkanSwapChain::GetHandle() const
 
 uint32_t VulkanSwapChain::GetImageCount() const
 {
-    SNOWYARK_ASSERT(m_Images.size() <= std::numeric_limits<uint32_t>::max());
     return static_cast<uint32_t>(m_Images.size());
 }
 
 vk::Image VulkanSwapChain::GetImage(const uint32_t index) const
 {
-    SNOWYARK_ASSERT(index < m_Images.size());
     return m_Images[index];
 }
 
 vk::ImageView VulkanSwapChain::GetImageView(const uint32_t index) const
 {
-    SNOWYARK_ASSERT(index < m_ImageViews.size());
     return *m_ImageViews[index];
 }
 

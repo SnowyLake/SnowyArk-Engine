@@ -5,6 +5,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <span>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include <TestRunner.h>
+#include <glm/vec4.hpp>
 
 #include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
@@ -30,6 +32,7 @@
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/GALTexture.h>
 #include <Runtime/Image/ImageData.h>
+#include <Runtime/Mesh/MeshData.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/RenderPipeline/RenderPipeline.h>
 #include <Runtime/RenderPipeline/RenderTransforms.h>
@@ -213,7 +216,11 @@ void TestRunner::RunGpuChecks()
     RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = std::numeric_limits<float>::infinity() }); }, "Infinite anisotropy is rejected");
     RequireThrows([&] { device->CreateSampler({ .maxAnisotropy = std::numeric_limits<float>::quiet_NaN() }); }, "NaN anisotropy is rejected");
 
-    constexpr float vertices[] { -0.5f, -0.5f, 0, 1, 1, 1, 0, 2, 0.5f, -0.5f, 0, 1, 1, 1, 2, 2, 0, 0.5f, 0, 1, 1, 1, 1, 0 };
+    constexpr MeshVertex vertices[] {
+        { .position = { -0.5f, -0.5f, 0 }, .uv = { 0, 2 } },
+        { .position = { 0.5f, -0.5f, 0 }, .uv = { 2, 2 } },
+        { .position = { 0, 0.5f, 0 }, .uv = { 1, 0 } },
+    };
     constexpr uint32_t indices[] { 0, 1, 2 };
     constexpr uint16_t shortIndices[] { 0, 1, 2 };
     const auto vertexBytes = std::as_bytes(std::span { vertices });
@@ -457,18 +464,41 @@ void TestRunner::RunTransformChecks()
     const auto rotated = RenderTransforms::Create(1, { 800, 400 });
     const auto square = RenderTransforms::Create(0, { 400, 400 });
     const auto close = [](const float a, const float b) { return std::abs(a - b) < 0.00001f; };
-    Require(close(start.model[0], 1) && close(start.model[5], 1), "Model starts at identity");
-    Require(close(rotated.model[0], 0) && close(rotated.model[4], 1) && close(rotated.model[1], -1), "One second rotates X into Y in row-major storage");
-    Require(close(start.projection[0] * 2, square.projection[0]) && close(start.projection[5], square.projection[5]), "Resize changes horizontal perspective only");
-    for (uint32_t row = 0; row < 3; ++row)
+    Require(close(start.model[0][0], 1) && close(start.model[1][1], 1), "Model starts at identity");
+    const auto rotatedX = rotated.model * glm::vec4(1, 0, 0, 1);
+    Require(close(rotatedX.x, 0) && close(rotatedX.y, 1) && close(rotatedX.z, 0) && close(rotatedX.w, 1), "One second rotates X into Y");
+    Require(close(start.projection[0][0] * 2, square.projection[0][0]) && close(start.projection[1][1], square.projection[1][1]), "Resize changes horizontal perspective only");
+    const auto camera = start.view * glm::vec4(2, 2, 2, 1);
+    Require(close(camera.x, 0) && close(camera.y, 0) && close(camera.z, 0) && close(camera.w, 1), "View maps camera to origin");
+    const auto depth = [&](const float z)
     {
-        const auto* values = start.view + row * 4;
-        Require(close(values[0] * 2 + values[1] * 2 + values[2] * 2 + values[3], 0), "View maps camera to origin");
-    }
-    const auto depth = [&](const float z) { return (start.projection[10] * z + start.projection[11]) / -z; };
+        const auto clip = start.projection * glm::vec4(0, 0, z, 1);
+        return clip.z / clip.w;
+    };
     Require(close(depth(-0.1f), 0) && close(depth(-10), 1), "Perspective maps near/far to zero/one");
+    // Golden values from the original pass, expressed as GLM columns without recomputing the transforms.
+    constexpr RenderTransforms expected {
+        .model = { 0.70710678f, 0.70710678f, 0, 0, -0.70710678f, 0.70710678f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 },
+        .view = { -0.70710678f, -0.40824829f, 0.57735027f, 0, 0.70710678f, -0.40824829f, 0.57735027f, 0, 0, 0.81649658f, 0.57735027f, 0, 0, 0, -3.46410162f, 1 },
+        .projection = { 1.20710678f, 0, 0, 0, 0, 2.41421356f, 0, 0, 0, 0, -1.01010101f, -1, 0, 0, -0.10101010f, 0 },
+    };
+    for (const float time : { 0.5f, 4.5f, -3.5f })
+    {
+        const auto actual = RenderTransforms::Create(time, { 800, 400 });
+        for (int column = 0; column < 4; ++column)
+        {
+            for (int row = 0; row < 4; ++row)
+            {
+                Require(close(actual.model[column][row], expected.model[column][row]), "Model preserves all elements and the four-second rotation period");
+                Require(close(actual.view[column][row], expected.view[column][row]), "View preserves all camera elements");
+                Require(close(actual.projection[column][row], expected.projection[column][row]), "Projection preserves all elements without a Y flip");
+            }
+        }
+    }
     RequireThrows([] { RenderTransforms::Create(0, { 0, 400 }); }, "Zero extent rejected before projection division");
+    RequireThrows([] { RenderTransforms::Create(0, { 400, 0 }); }, "Zero height rejected before projection division");
     RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::infinity(), { 400, 400 }); }, "Non-finite animation time rejected");
+    RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::quiet_NaN(), { 400, 400 }); }, "NaN animation time rejected");
 }
 
 void TestRunner::RunImageChecks()

@@ -152,21 +152,10 @@ void Window::Destroy()
 
 void Window::OnFramebufferSize(void* const glfwWindow, const int width, const int height)
 {
-    try
-    {
-        auto* const window = static_cast<Window*>(glfwGetWindowUserPointer(static_cast<GLFWwindow*>(glfwWindow)));
-        if (window == nullptr)
-        {
-            return;
-        }
-
-        window->m_Width = width > 0 ? static_cast<uint32_t>(width) : 0;
-        window->m_Height = height > 0 ? static_cast<uint32_t>(height) : 0;
-        window->m_Resized = true;
-    }
-    catch (...)
-    {
-    }
+    auto* const window = static_cast<Window*>(glfwGetWindowUserPointer(static_cast<GLFWwindow*>(glfwWindow)));
+    window->m_Width = width > 0 ? static_cast<uint32_t>(width) : 0;
+    window->m_Height = height > 0 ? static_cast<uint32_t>(height) : 0;
+    window->m_Resized = true;
 }
 
 }

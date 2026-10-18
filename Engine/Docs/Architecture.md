@@ -91,7 +91,7 @@ SnowyArk-Engine/
 
 `Engine/CMake/` 保存编译选项, 警告和依赖配置辅助文件. 编译命令和 Rider 设置见 [构建与运行](Building.md), 源文件收集, 平台选择和编译选项的传递规则见 [CMake 维护](Building.md#cmake-维护).
 
-`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `stb` 和 `tinyobjloader`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
+`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `glm`, `stb` 和 `tinyobjloader`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
 
 Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/` 目录, 依赖清单按实际需要添加. 各项目使用自己的 CMake 缓存, 仓库根目录不提供统一构建入口或 Preset.
 
@@ -110,8 +110,8 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 | `GAL/Vulkan/` | GAL 的 Vulkan 后端, 唯一允许出现 `vk::*` 的目录 |
 | `Shader/` | 运行时读取 SPIR-V. `ShaderLibrary::Load` 在文件缺失, 大小为 0, 不是 4 字节倍数, 或超出 `size_t` / `streamsize` 可表示范围时返回 false. 源文件是 Slang, 由 CMake 调用 `slangc` 编译 |
 | `Image/` | 从原生文件路径解码 RGBA8 像素, 不依赖 GAL 或 Vulkan. stb_image 只在该模块内部使用 |
-| `RenderPipeline/` | 上层帧级渲染管线. 加载 OBJ 并管理模型 GPU 几何, 共享的模型纹理与采样器, 以及每帧槽的 MVP 缓冲, 资源集合和深度图, 只通过 GAL 虚接口录制; `RenderTransforms` 构造本 pass 的矩阵 |
-| `Mesh/` | CPU 网格数据与 OBJ 导入, 处理三角化结果, 顶点去重和 UV 转换; tinyobjloader 只在实现中使用, 不拥有 GPU 资源 |
+| `RenderPipeline/` | 上层帧级渲染管线. 加载 OBJ 并管理模型 GPU 几何, 共享的模型纹理与采样器, 以及每帧槽的 MVP 缓冲, 资源集合和深度图, 只通过 GAL 虚接口录制; `RenderTransforms` 使用 GLM 构造并直接存储本 pass 的 Uniform 矩阵, 上传布局见 [Uniform 缓冲](Decisions/UniformBuffers.md#矩阵与画面) |
+| `Mesh/` | 使用 GLM 向量存储顶点属性的 CPU 网格数据与 OBJ 导入, 处理三角化结果, 顶点去重和 UV 转换; tinyobjloader 只在实现中使用, 不拥有 GPU 资源 |
 
 这些目录共同构建为 `SnowyArk` 静态库. 新模块先放入对应目录, 有独立构建需求时再拆分 target.
 
