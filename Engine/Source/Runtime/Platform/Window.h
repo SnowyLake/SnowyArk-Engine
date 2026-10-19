@@ -63,6 +63,8 @@ public:
     void Destroy();
 
 private:
+    friend class WindowUI;
+
     /// Updates the framebuffer size on the Window registered as the GLFW user pointer before this callback is installed.
     static void OnFramebufferSize(void* glfwWindow, int width, int height);
 

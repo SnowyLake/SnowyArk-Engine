@@ -1,5 +1,6 @@
 #include <Editor/EditorApplication.h>
 
+#include <Editor/UI/EditorUI.h>
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Platform/Window.h>
@@ -27,6 +28,14 @@ int EditorApplication::Run()
         return 1;
     }
 
+    EditorUI ui;
+    if (!ui.Initialize(window, application.GetDevice(), application.GetSwapChain()))
+    {
+        Log::Error("Failed to initialize the editor UI.");
+        return 1;
+    }
+
+    float rotationDegrees = 0.0f;
     while (!window.ShouldClose())
     {
         if (window.HasDrawableExtent())
@@ -37,9 +46,18 @@ int EditorApplication::Run()
         {
             window.WaitEvents();
         }
-        application.Tick();
+        application.Tick(
+            [&]
+            {
+                ui.BeginFrame();
+                ui.DrawModelPanel(rotationDegrees);
+                ui.EndFrame();
+                application.SetModelRotationDegrees(rotationDegrees);
+            },
+            [&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); });
     }
 
+    ui.Shutdown();
     application.Shutdown();
     return 0;
 }

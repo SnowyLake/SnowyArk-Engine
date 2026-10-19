@@ -60,7 +60,7 @@ bool Application::Initialize(Window& window)
     return true;
 }
 
-void Application::Tick()
+void Application::Tick(const std::function<void()>& beforeRender, const std::function<void(GALCommandBuffer&)>& drawOverlay)
 {
     if (m_Window == nullptr || m_Device == nullptr || m_SwapChain == nullptr)
     {
@@ -80,8 +80,35 @@ void Application::Tick()
     {
         return;
     }
-    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain);
+    if (beforeRender)
+    {
+        beforeRender();
+    }
+    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_ModelRotationDegrees, drawOverlay);
     m_Device->EndFrame(*m_SwapChain);
+}
+
+GALDevice& Application::GetDevice()
+{
+    if (m_Device == nullptr)
+    {
+        Log::Fatal("Application device is unavailable before initialization or after shutdown.");
+    }
+    return *m_Device;
+}
+
+GALSwapChain& Application::GetSwapChain()
+{
+    if (m_SwapChain == nullptr)
+    {
+        Log::Fatal("Application swapchain is unavailable before initialization or after shutdown.");
+    }
+    return *m_SwapChain;
+}
+
+void Application::SetModelRotationDegrees(const float rotationDegrees)
+{
+    m_ModelRotationDegrees = rotationDegrees;
 }
 
 void Application::Shutdown() noexcept
@@ -98,6 +125,7 @@ void Application::Shutdown() noexcept
         m_Device.reset();
     }
     m_Window = nullptr;
+    m_ModelRotationDegrees = 0.0f;
 }
 
 }

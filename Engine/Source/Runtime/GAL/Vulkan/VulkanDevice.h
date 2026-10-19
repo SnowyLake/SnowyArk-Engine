@@ -39,6 +39,8 @@ public:
     void Shutdown() noexcept override;
 
 private:
+    friend class GALUIRenderer;
+
     /// Creates the Vulkan instance and optional debug messenger.
     void CreateInstance(std::span<const char* const> instanceExtensions);
 

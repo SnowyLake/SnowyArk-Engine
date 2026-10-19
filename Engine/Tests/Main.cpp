@@ -19,6 +19,7 @@
 #include <TestRunner.h>
 #include <glm/vec4.hpp>
 
+#include <Runtime/Application/Application.h>
 #include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
@@ -140,6 +141,12 @@ void TestRunner::RunGpuChecks()
         Require(false, "GPU test window creation");
         return;
     }
+    RunGpuResourceChecks(window);
+    RunApplicationUIChecks(window);
+}
+
+void TestRunner::RunGpuResourceChecks(Window& window)
+{
     auto device = GALDevice::Create(GraphicsBackend::Vulkan);
     if (!device->Initialize(window.GetNativeHandle(), window.GetInstanceExtensions()))
     {
@@ -375,7 +382,7 @@ void TestRunner::RunGpuChecks()
         RequireThrows([&] { commandBuffer->Draw(3, 1); }, "Pipeline state does not leak across recordings");
         const auto slot = commandBuffer->GetFrameIndex();
         Require(slot < device->GetFrameCount(), "Frame slot is within resource allocation");
-        auto transforms = RenderTransforms::Create(static_cast<float>(rendered) * 0.25f, swapChain->GetExtent());
+        auto transforms = RenderTransforms::Create(static_cast<float>(rendered) * 22.5f, swapChain->GetExtent());
         uniformBuffers.at(slot)->Write(std::as_bytes(std::span { &transforms, 1 }));
         RequireThrows([&] { commandBuffer->SetResourceSet(*resourceSets.at(slot)); }, "Pipeline binding does not leak across recordings");
         commandBuffer->SetPipeline(*otherPipeline);
@@ -453,6 +460,7 @@ void TestRunner::RunGpuChecks()
     Require(rendered == 8, "Model and triangle draws survive frame-slot reuse and swapchain recreation");
     device->WaitIdle();
     RunDepthChecks(*device, *swapChain, shaders, *texture, *sampler);
+    RunUIChecks(window, *device, *swapChain, renderPipeline);
     textureResources.reset();
     renderPipeline.Shutdown();
     Require(renderPipeline.Initialize(*device, shaders, *swapChain), "Render pipeline reinitializes after shutdown");
@@ -461,12 +469,16 @@ void TestRunner::RunGpuChecks()
 void TestRunner::RunTransformChecks()
 {
     const auto start = RenderTransforms::Create(0, { 800, 400 });
-    const auto rotated = RenderTransforms::Create(1, { 800, 400 });
+    const auto rotated = RenderTransforms::Create(90, { 800, 400 });
     const auto square = RenderTransforms::Create(0, { 400, 400 });
     const auto close = [](const float a, const float b) { return std::abs(a - b) < 0.00001f; };
     Require(close(start.model[0][0], 1) && close(start.model[1][1], 1), "Model starts at identity");
     const auto rotatedX = rotated.model * glm::vec4(1, 0, 0, 1);
-    Require(close(rotatedX.x, 0) && close(rotatedX.y, 1) && close(rotatedX.z, 0) && close(rotatedX.w, 1), "One second rotates X into Y");
+    Require(close(rotatedX.x, 0) && close(rotatedX.y, 1) && close(rotatedX.z, 0) && close(rotatedX.w, 1), "90 degrees rotates X into Y");
+    const auto halfTurnX = RenderTransforms::Create(180, { 800, 400 }).model * glm::vec4(1, 0, 0, 1);
+    const auto fullTurnX = RenderTransforms::Create(360, { 800, 400 }).model * glm::vec4(1, 0, 0, 1);
+    Require(close(halfTurnX.x, -1) && close(halfTurnX.y, 0), "180 degrees reverses X");
+    Require(close(fullTurnX.x, 1) && close(fullTurnX.y, 0), "360 degrees returns to identity");
     Require(close(start.projection[0][0] * 2, square.projection[0][0]) && close(start.projection[1][1], square.projection[1][1]), "Resize changes horizontal perspective only");
     const auto camera = start.view * glm::vec4(2, 2, 2, 1);
     Require(close(camera.x, 0) && close(camera.y, 0) && close(camera.z, 0) && close(camera.w, 1), "View maps camera to origin");
@@ -482,14 +494,14 @@ void TestRunner::RunTransformChecks()
         .view = { -0.70710678f, -0.40824829f, 0.57735027f, 0, 0.70710678f, -0.40824829f, 0.57735027f, 0, 0, 0.81649658f, 0.57735027f, 0, 0, 0, -3.46410162f, 1 },
         .projection = { 1.20710678f, 0, 0, 0, 0, 2.41421356f, 0, 0, 0, 0, -1.01010101f, -1, 0, 0, -0.10101010f, 0 },
     };
-    for (const float time : { 0.5f, 4.5f, -3.5f })
+    for (const float angle : { 45.0f, 405.0f, -315.0f })
     {
-        const auto actual = RenderTransforms::Create(time, { 800, 400 });
+        const auto actual = RenderTransforms::Create(angle, { 800, 400 });
         for (int column = 0; column < 4; ++column)
         {
             for (int row = 0; row < 4; ++row)
             {
-                Require(close(actual.model[column][row], expected.model[column][row]), "Model preserves all elements and the four-second rotation period");
+                Require(close(actual.model[column][row], expected.model[column][row]), "Model preserves all elements across full turns and negative angles");
                 Require(close(actual.view[column][row], expected.view[column][row]), "View preserves all camera elements");
                 Require(close(actual.projection[column][row], expected.projection[column][row]), "Projection preserves all elements without a Y flip");
             }
@@ -497,8 +509,8 @@ void TestRunner::RunTransformChecks()
     }
     RequireThrows([] { RenderTransforms::Create(0, { 0, 400 }); }, "Zero extent rejected before projection division");
     RequireThrows([] { RenderTransforms::Create(0, { 400, 0 }); }, "Zero height rejected before projection division");
-    RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::infinity(), { 400, 400 }); }, "Non-finite animation time rejected");
-    RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::quiet_NaN(), { 400, 400 }); }, "NaN animation time rejected");
+    RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::infinity(), { 400, 400 }); }, "Infinite rotation angle rejected");
+    RequireThrows([] { RenderTransforms::Create(std::numeric_limits<float>::quiet_NaN(), { 400, 400 }); }, "NaN rotation angle rejected");
 }
 
 void TestRunner::RunImageChecks()
@@ -557,6 +569,15 @@ int main(const int argc, char* argv[])
     TestRunner::RunTransformChecks();
     TestRunner::RunImageChecks();
     TestRunner::RunMeshChecks();
+
+    {
+        Application application;
+        bool called = false;
+        application.Tick([&] { called = true; }, [&](GALCommandBuffer&) { called = true; });
+        TestRunner::Require(!called, "Uninitialized runtime skips frame hooks");
+        TestRunner::RequireThrows([&] { application.GetDevice(); }, "Device borrow requires initialized runtime");
+        TestRunner::RequireThrows([&] { application.GetSwapChain(); }, "Swapchain borrow requires initialized runtime");
+    }
 
     if (argc == 2 && std::string_view(argv[1]) == "--gpu")
     {

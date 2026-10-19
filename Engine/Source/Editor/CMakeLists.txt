@@ -1,14 +1,34 @@
+find_package(imgui CONFIG REQUIRED GLOBAL)
+
+file(GLOB_RECURSE editorUISources CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/*.h"
+    "${PROJECT_SOURCE_DIR}/Source/Runtime/GAL/Vulkan/UI/*.cpp"
+    "${PROJECT_SOURCE_DIR}/Source/Runtime/GAL/Vulkan/UI/*.h"
+    "${PROJECT_SOURCE_DIR}/Source/Runtime/Platform/Windows/UI/*.cpp"
+    "${PROJECT_SOURCE_DIR}/Source/Runtime/Platform/Windows/UI/*.h"
+)
+if(NOT WIN32)
+    list(FILTER editorUISources EXCLUDE REGEX "/Platform/Windows/")
+endif()
+
+add_library(SnowyArkEditorUI STATIC ${editorUISources})
+target_link_libraries(SnowyArkEditorUI PUBLIC SnowyArk PRIVATE imgui::imgui glfw Vulkan::Vulkan SnowyArkWarnings)
+target_include_directories(SnowyArkEditorUI SYSTEM BEFORE PRIVATE "${Vulkan_INCLUDE_DIRS}")
+target_compile_definitions(SnowyArkEditorUI PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS VK_USE_PLATFORM_WIN32_KHR GLFW_INCLUDE_NONE)
+
 file(GLOB_RECURSE editorSources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
+list(FILTER editorSources EXCLUDE REGEX "/Editor/UI/")
 
 add_executable(SnowyArkEditor ${editorSources})
 
 target_link_libraries(
     SnowyArkEditor
     PRIVATE
-        SnowyArk
+        SnowyArkEditorUI
         SnowyArkWarnings
 )
 

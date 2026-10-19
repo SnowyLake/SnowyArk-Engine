@@ -1,8 +1,8 @@
 #pragma once
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -35,7 +35,8 @@ public:
 
     /// Updates the completed slot's MVP and records the textured model; call once per successful BeginFrame on the creating device.
     /// Arguments are borrowed for this call. Reallocates only the completed slot's depth image on extent changes, without extra GPU waits.
-    void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain);
+    /// drawOverlay is borrowed for this call and runs last inside the active pass, before presentation transitions.
+    void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, float rotationDegrees = 0.0f, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
 
     /// Releases pass resources. The creating device must still be alive, and GPU use must already have finished.
     void Shutdown();
@@ -63,7 +64,6 @@ private:
     std::unique_ptr<GALTexture> m_Texture;
     std::unique_ptr<GALSampler> m_Sampler;
     std::vector<FrameResources> m_Frames;
-    std::chrono::steady_clock::time_point m_StartTime;
 };
 
 }

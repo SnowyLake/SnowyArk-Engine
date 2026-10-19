@@ -13,6 +13,7 @@ class GALSwapChain;
 class GALTexture;
 class GALSampler;
 class ShaderLibrary;
+class RenderPipeline;
 class Window;
 struct ShaderProbeDir
 {
@@ -46,6 +47,8 @@ public:
     /// Runs opt-in Vulkan checks through GAL, including uploads, invalid input, frame-slot reuse, and swapchain recreation.
     static void RunGpuChecks();
 
+    static void RunUIChecks(Window& window, GALDevice& device, GALSwapChain& swapChain, RenderPipeline& renderPipeline);
+
     /// Measures actual fragment visibility, including strict Less, disabled writes, and clearing on reuse.
     static void RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders, const GALTexture& texture, const GALSampler& sampler);
 
@@ -71,6 +74,10 @@ public:
     }
 
 private:
+    /// Releases the original GPU fixture before Application creates another swapchain for the same window.
+    static void RunGpuResourceChecks(Window& window);
+    static void RunApplicationUIChecks(Window& window);
+
     static int s_Failures;
     static int s_ProbeSerial;
 };

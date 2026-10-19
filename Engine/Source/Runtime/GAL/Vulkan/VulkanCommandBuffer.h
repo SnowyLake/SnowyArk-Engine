@@ -35,6 +35,8 @@ public:
     void DrawIndexed(uint32_t indexCount, uint32_t instanceCount) override;
 
 private:
+    friend class VulkanUIRenderer;
+
     /// Rejects drawing without the current pipeline's required resource set.
     void ValidateResources() const;
 

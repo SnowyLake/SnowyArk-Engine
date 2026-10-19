@@ -1,4 +1,4 @@
-#include <Runtime/Platform/Windows/WindowsWindow.h>
+#include <Runtime/Platform/Window.h>
 
 #include <cstdint>
 #include <limits>

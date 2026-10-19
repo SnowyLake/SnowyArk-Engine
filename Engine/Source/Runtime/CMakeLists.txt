@@ -8,6 +8,9 @@ if(NOT WIN32)
     list(FILTER snowyArkSources EXCLUDE REGEX "/Platform/Windows/")
 endif()
 
+# Optional editor adapters keep their native types in backend directories but belong to SnowyArkEditorUI.
+list(FILTER snowyArkSources EXCLUDE REGEX "/(GAL/Vulkan|Platform/Windows)/UI/")
+
 add_library(SnowyArk STATIC ${snowyArkSources})
 
 target_include_directories(
@@ -17,6 +20,8 @@ target_include_directories(
 )
 
 target_include_directories(SnowyArk SYSTEM PRIVATE "${Stb_INCLUDE_DIR}")
+# Keep every Vulkan-Hpp object on the headers selected by find_package, ahead of other dependency copies.
+target_include_directories(SnowyArk SYSTEM BEFORE PRIVATE "${Vulkan_INCLUDE_DIRS}")
 
 target_link_libraries(
     SnowyArk

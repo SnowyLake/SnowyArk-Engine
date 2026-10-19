@@ -42,6 +42,7 @@ SnowyArk-Engine/
 │  │  │  ├─ RenderPipeline/
 │  │  │  └─ CMakeLists.txt
 │  │  ├─ Editor/
+│  │  │  ├─ UI/
 │  │  │  ├─ Main.cpp
 │  │  │  ├─ EditorApplication.h
 │  │  │  ├─ EditorApplication.cpp
@@ -61,7 +62,8 @@ SnowyArk-Engine/
 │  │     ├─ UniformBuffers.md
 │  │     ├─ TextureImages.md
 │  │     ├─ DepthBuffering.md
-│  │     └─ ModelLoading.md
+│  │     ├─ ModelLoading.md
+│  │     └─ InternalUI.md
 │  ├─ Scripts/
 │  ├─ CMakeLists.txt
 │  ├─ CMakePresets.json
@@ -81,18 +83,19 @@ SnowyArk-Engine/
 
 ## 构建与依赖配置
 
-`Engine/CMakeLists.txt` 是引擎的独立构建入口, 负责项目声明, C++20 和 CTest 设置, 并组织四个主要 target:
+`Engine/CMakeLists.txt` 是引擎的独立构建入口, 负责项目声明, C++20 和 CTest 设置, 并组织以下 target:
 
 | Target | 源码位置 | 职责 |
 | --- | --- | --- |
 | `SnowyArk` | `Engine/Source/Runtime/` | 运行时静态库 |
+| `SnowyArkEditorUI` | `Engine/Source/Editor/UI/` 及后端的可选 UI 适配目录 | 编辑器 UI 静态库, 持有 ImGui 依赖 |
 | `SnowyArkEditor` | `Engine/Source/Editor/` | 编辑器入口 |
-| `SnowyArkShaderCompiler` | `Engine/Source/Tools/ShaderCompiler/` | 独立离线工具 |
+| `SnowyArkShaderCompiler` | `Engine/Source/Tools/ShaderCompiler/` | 离线工具入口, 尚未实现编译功能 |
 | `SnowyArkTests` | `Engine/Tests/` | 测试入口, 由 `BUILD_TESTING` 控制是否生成 |
 
 `Engine/CMake/` 保存编译选项, 警告和依赖配置辅助文件. 编译命令和 Rider 设置见 [构建与运行](Building.md), 源文件收集, 平台选择和编译选项的传递规则见 [CMake 维护](Building.md#cmake-维护).
 
-`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `glm`, `spdlog`, `stb` 和 `tinyobjloader`. `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 和 `slangc` 来自本机 LunarG SDK, 不进仓库.
+`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `glm`, `imgui`, `spdlog`, `stb` 和 `tinyobjloader`. ImGui 直接使用固定基线中的官方 port, 启用 GLFW 和 Vulkan bindings; 错误处理边界见 [内部 UI](Decisions/InternalUI.md#同步与资源生命周期). `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 使用 CMake `find_package(Vulkan)` 选定的版本, 搜索顺序优先于其他依赖目录中的副本; 新构建树通常使用 vcpkg 安装的 headers, 已有缓存也可选择本机 SDK. `slangc` 来自本机 LunarG SDK.
 
 Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/` 目录, 依赖清单按实际需要添加. 各项目使用自己的 CMake 缓存, 仓库根目录不提供统一构建入口或 Preset.
 
@@ -105,8 +108,8 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 | 目录 | 职责 |
 | --- | --- |
 | `Core/` | 不依赖其他引擎模块的基础设施, 目前有日志, 可执行文件路径, 以及关闭时的 GPU 等待辅助 |
-| `Application/` | 运行时子系统的初始化, 每帧推进 (Tick), 关闭与资源释放. Tick 不等待窗口事件; BeginFrame 返回空指针时跳过 Render / EndFrame |
-| `Platform/` | 通用窗口接口, 含非阻塞 `PumpEvents` 和可阻塞的 `WaitEvents`. Windows 实现当前使用 GLFW, 不使用原生 Win32 窗口 |
+| `Application/` | 运行时子系统的初始化, 每帧推进 (Tick), 关闭与资源释放. Tick 不等待窗口事件; BeginFrame 返回空指针时跳过渲染与扩展回调 |
+| `Platform/` | 通用窗口接口, 含非阻塞 `PumpEvents` 和可阻塞的 `WaitEvents`. `Windows/WindowsWindow.cpp` 直接实现 `Window.h` 中的 `Window`, 当前使用 GLFW, 没有独立的 `WindowsWindow` 类型 |
 | `GAL/` | Graphics Abstract Layer. 公共头是抽象基类 (`GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALPipelineState`, `GALBuffer`, `GALTexture`, `GALSampler`, `GALResourceSet`), 由 `GALDevice::Create` 按 `GraphicsBackend` 创建; 管线描述声明 Uniform 与采样纹理布局, 以及深度附件格式与测试状态 |
 | `GAL/Vulkan/` | GAL 的 Vulkan 后端, 唯一允许出现 `vk::*` 的目录 |
 | `Shader/` | 运行时读取 SPIR-V. `ShaderLibrary::Load` 在文件缺失, 大小为 0, 不是 4 字节倍数, 或超出 `size_t` / `streamsize` 可表示范围时返回 false. 源文件是 Slang, 由 CMake 调用 `slangc` 编译 |
@@ -114,7 +117,7 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 | `RenderPipeline/` | 上层帧级渲染管线. 加载 OBJ 并管理模型 GPU 几何, 共享的模型纹理与采样器, 以及每帧槽的 MVP 缓冲, 资源集合和深度图, 只通过 GAL 虚接口录制; `RenderTransforms` 使用 GLM 构造并直接存储本 pass 的 Uniform 矩阵, 上传布局见 [Uniform 缓冲](Decisions/UniformBuffers.md#矩阵与画面) |
 | `Mesh/` | 使用 GLM 向量存储顶点属性的 CPU 网格数据与 OBJ 导入, 处理三角化结果, 顶点去重和 UV 转换; tinyobjloader 只在实现中使用, 不拥有 GPU 资源 |
 
-这些目录共同构建为 `SnowyArk` 静态库. 新模块先放入对应目录, 有独立构建需求时再拆分 target.
+这些目录中的核心实现共同构建为 `SnowyArk` 静态库. `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/` 是可选编辑器适配实现, 与 `Editor/UI/` 一同编入 `SnowyArkEditorUI`, 不参与 Runtime 核心库构建. Vulkan 与平台类型仍留在各自后端目录, Runtime 核心不调用 ImGui. 具体边界见 [内部 UI](Decisions/InternalUI.md#模块与帧流程).
 
 ## 日志
 
@@ -134,7 +137,7 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 - 通用窗口创建和平台事件能力由 `Runtime/Platform` 提供, 面板布局和编辑器视图选择由 Editor 决定.
 - 暂停游戏逻辑时, 编辑器界面和渲染视图仍应能够更新, 因此它们的更新不能始终绑定到游戏逻辑的 Tick.
 
-Editor 已有窗口和索引模型 pass. GUI 框架, 播放模式, `IApplication` 和继承体系不在当前阶段引入.
+Editor 已有窗口, 索引模型 pass 和 Dear ImGui 模型旋转面板. `EditorApplication` 持有 `EditorUI`, 负责 UI 初始化和关闭. Runtime 不持有 UI, `Application::Tick` 仅提供同步的 `beforeRender` 与 `drawOverlay` 扩展回调: 成功取图后执行前者, 模型 pass 的末尾执行后者. Editor 用它们构建和绘制 UI, Runtime 也可以不传回调独立绘制. 生命周期和接口约定见 [内部 UI](Decisions/InternalUI.md). 播放模式, `IApplication` 和继承体系不在当前范围.
 
 GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Application` 只依赖抽象基类. 现在 `GALDevice::Create` 只实现 `GraphicsBackend::Vulkan`. 以后加 D3D 或 OpenGL 时新增 `GAL/<Api>/` 目录和工厂分支, 不改 Pass 录制代码. 不使用 CRTP, 也不把 `GALDevice` typedef 成某个后端. 延迟命令编码和 RHI 线程不在当前范围.
 
@@ -152,8 +155,9 @@ GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Appl
 - `RenderPipeline` 使用 `GAL` 的通用接口及 `Shader`, `Image` 和 `Mesh` 模块, 不直接依赖 `GAL/Vulkan` 后端. `Mesh` 只负责 CPU 网格, 不依赖 GAL 或 RenderPipeline.
 - 产品代码中的 Vulkan 类型只允许出现在 `Engine/Source/Runtime/GAL/Vulkan/`. 后端回归探针隔离在 `Engine/Tests/GAL/Vulkan/`, 不向 GAL 公开测试用句柄或查询接口. `GALDevice.cpp` 是工厂, 可以 include 后端头文件以调用 `VulkanDevice::Create`, 但 `vk::*` 仍不应写进该文件.
 - 平台专用类型只允许出现在对应的平台实现目录; 测试的窗口操作隔离在 `Engine/Tests/Platform/Windows/`.
-- `ShaderCompiler` 可以包含 `ShaderPackage.h`, 但不链接完整的 `SnowyArk` 运行时库.
+- `ShaderCompiler` 是独立工具, 不链接完整的 `SnowyArk` 运行时库.
 - `Editor` 链接由 Runtime 构建的 `SnowyArk` 引擎库, `Runtime` 不依赖 `Editor`, `Tools` 或 `Samples`.
+- ImGui 由 `SnowyArkEditorUI` 私有链接, `SnowyArk` 核心库不链接它. `GALUIRenderer` 和 `WindowUI` 只是可选适配入口, 其实现随 EditorUI 编译; 通用 `GALDevice`, `GALCommandBuffer` 和 `Window` 不提供 ImGui 生命周期操作.
 - include 搜索根目录为 `Engine/Source/`, 运行时头文件使用 `<Runtime/...>` 路径, 编辑器和工具分别使用 `<Editor/...>` 和 `<Tools/...>`, 不使用父目录相对路径.
 - 引擎公开类型和自由函数位于命名空间 `SnowyArk`. 不按 Runtime / Editor 再拆嵌套命名空间. `main` 留在全局命名空间.
 

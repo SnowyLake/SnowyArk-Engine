@@ -12,13 +12,13 @@
 
 namespace SnowyArk
 {
-RenderTransforms RenderTransforms::Create(const float elapsedSeconds, const Extent2D extent)
+RenderTransforms RenderTransforms::Create(const float rotationDegrees, const Extent2D extent)
 {
-    if (extent.width == 0 || extent.height == 0 || !std::isfinite(elapsedSeconds))
+    if (extent.width == 0 || extent.height == 0 || !std::isfinite(rotationDegrees))
     {
-        Log::Fatal("Transforms require a nonzero extent and finite time.");
+        Log::Fatal("Transforms require a nonzero extent and finite rotation angle.");
     }
-    const float angle = std::fmod(elapsedSeconds, 4.0f) * (std::numbers::pi_v<float> / 2.0f);
+    const float angle = std::fmod(rotationDegrees, 360.0f) * (std::numbers::pi_v<float> / 180.0f);
     const float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
     constexpr float nearPlane = 0.1f;
     constexpr float farPlane = 10.0f;

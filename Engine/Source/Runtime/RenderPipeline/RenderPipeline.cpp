@@ -101,16 +101,14 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     m_Sampler = std::move(sampler);
     m_Pipeline = std::move(pipeline);
     m_Frames = std::move(frames);
-    m_StartTime = std::chrono::steady_clock::now();
     Log::Info("Loaded textured OBJ: {} unique vertices, {} UInt32 indices, sampler anisotropy {}.", mesh.vertices.size(), m_IndexCount, m_Sampler->GetDesc().maxAnisotropy);
     return true;
 }
 
-void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain)
+void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const float rotationDegrees, const std::function<void(GALCommandBuffer&)>& drawOverlay)
 {
     const Extent2D extent = swapChain.GetExtent();
-    const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_StartTime).count();
-    const auto transforms = RenderTransforms::Create(elapsed, extent);
+    const auto transforms = RenderTransforms::Create(rotationDegrees, extent);
     auto& frame = m_Frames.at(commandBuffer.GetFrameIndex());
     if (frame.depth->GetExtent().width != extent.width || frame.depth->GetExtent().height != extent.height)
     {
@@ -131,6 +129,10 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     commandBuffer.SetViewport(viewport);
     commandBuffer.SetScissor(scissor);
     commandBuffer.DrawIndexed(m_IndexCount, 1);
+    if (drawOverlay)
+    {
+        drawOverlay(commandBuffer);
+    }
     commandBuffer.EndRendering();
     commandBuffer.TransitionToPresent();
 }

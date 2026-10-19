@@ -1,0 +1,104 @@
+#include <Runtime/GAL/Vulkan/UI/VulkanUIRenderer.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+
+#include <imgui.h>
+#include <imgui_impl_vulkan.h>
+
+#include <Runtime/Core/Log.h>
+#include <Runtime/GAL/GALSwapChain.h>
+#include <Runtime/GAL/Vulkan/VulkanCommandBuffer.h>
+#include <Runtime/GAL/Vulkan/VulkanDevice.h>
+#include <Runtime/GAL/Vulkan/VulkanUtils.h>
+
+namespace SnowyArk
+{
+std::unique_ptr<GALUIRenderer> GALUIRenderer::Create(GALDevice& device, const GALSwapChain& swapChain)
+{
+    auto* const vulkanDevice = dynamic_cast<VulkanDevice*>(&device);
+    if (vulkanDevice == nullptr)
+    {
+        Log::Fatal("ImGui requires a Vulkan device.");
+    }
+    return std::make_unique<VulkanUIRenderer>(*vulkanDevice->m_Instance, *vulkanDevice->m_PhysicalDevice, *vulkanDevice->m_Device, vulkanDevice->m_GraphicsQueueFamily, *vulkanDevice->m_GraphicsQueue,
+                                              swapChain.GetColorFormat(), device.GetDepthFormat(), device.GetFrameCount());
+}
+
+VulkanUIRenderer::VulkanUIRenderer(const vk::Instance instance, const vk::PhysicalDevice physicalDevice, const vk::Device device, const uint32_t queueFamily, const vk::Queue queue,
+                                   const Format colorFormat, const Format depthFormat, const uint32_t frameCount)
+    : m_Device(device), m_DepthFormat(depthFormat)
+{
+    if (ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().BackendRendererUserData != nullptr || frameCount < 2)
+    {
+        Log::Fatal("ImGui requires a current context without a renderer and at least two in-flight slots.");
+    }
+    const VkFormat color = static_cast<VkFormat>(VulkanUtils::ToVkFormat(colorFormat));
+    ImGui_ImplVulkan_InitInfo info {};
+    info.ApiVersion = VK_API_VERSION_1_4;
+    info.Instance = instance;
+    info.PhysicalDevice = physicalDevice;
+    info.Device = device;
+    info.QueueFamily = queueFamily;
+    info.Queue = queue;
+    info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE;
+    // This backend uses ImageCount for its buffer/texture retirement ring, not for engine-owned swapchain images.
+    info.MinImageCount = frameCount;
+    info.ImageCount = frameCount;
+    info.UseDynamicRendering = true;
+    info.CheckVkResultFn = CheckResult;
+    info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+    auto& rendering = info.PipelineInfoMain.PipelineRenderingCreateInfo;
+    rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachmentFormats = &color;
+    rendering.depthAttachmentFormat = static_cast<VkFormat>(VulkanUtils::ToVkFormat(depthFormat));
+    if (!ImGui_ImplVulkan_Init(&info))
+    {
+        Log::Fatal("Failed to initialize the ImGui Vulkan renderer.");
+    }
+}
+
+VulkanUIRenderer::~VulkanUIRenderer() noexcept
+{
+    ImGui_ImplVulkan_Shutdown();
+}
+
+void VulkanUIRenderer::NewFrame()
+{
+    ImGui_ImplVulkan_NewFrame();
+}
+
+void VulkanUIRenderer::Render(GALCommandBuffer& commandBuffer)
+{
+    auto* const vulkanCommands = dynamic_cast<VulkanCommandBuffer*>(&commandBuffer);
+    if (vulkanCommands == nullptr)
+    {
+        Log::Fatal("ImGui requires a Vulkan command buffer.");
+    }
+    if (m_Device != vulkanCommands->m_Device || !vulkanCommands->m_Rendering || m_DepthFormat != vulkanCommands->m_DepthFormat)
+    {
+        Log::Fatal("ImGui requires an active pass with its creating device and matching depth format.");
+    }
+    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), vulkanCommands->m_CommandBuffer);
+    vulkanCommands->m_Pipeline = nullptr;
+    vulkanCommands->m_ResourcesBound = false;
+    vulkanCommands->m_BoundIndexCount = 0;
+}
+
+void VulkanUIRenderer::CheckResult(const VkResult result) noexcept
+{
+    if (result == VK_SUCCESS)
+    {
+        return;
+    }
+    std::fprintf(stderr, "[%s] ImGui Vulkan operation returned result %d.\n", result < VK_SUCCESS ? "error" : "warning", static_cast<int>(result));
+    std::fflush(stderr);
+    if (result < VK_SUCCESS)
+    {
+        // The official backend is not exception-safe; failed Vulkan operations must not continue or unwind through it.
+        std::abort();
+    }
+}
+}

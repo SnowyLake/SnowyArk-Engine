@@ -5,11 +5,14 @@ file(GLOB_RECURSE testSources CONFIGURE_DEPENDS
 
 add_executable(SnowyArkTests ${testSources})
 target_include_directories(SnowyArkTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(SnowyArkTests SYSTEM BEFORE PRIVATE "${Vulkan_INCLUDE_DIRS}")
 
 target_link_libraries(
     SnowyArkTests
     PRIVATE
         SnowyArk
+        SnowyArkEditorUI
+        imgui::imgui
         SnowyArkWarnings
         Vulkan::Vulkan
 )
