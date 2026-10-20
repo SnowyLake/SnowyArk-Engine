@@ -59,6 +59,7 @@ public:
     static void RunMeshChecks();
     static void RunLogChecks();
     static void ResizeTestWindow(Window& window, uint32_t width, uint32_t height);
+    static void CheckValidationLayerModule();
 
     /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.
     template <typename Operation> static void RequireThrows(Operation operation, const char* name)

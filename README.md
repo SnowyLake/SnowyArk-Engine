@@ -29,7 +29,7 @@ SnowyArk 是一个用于学习和实验实时渲染的 C++20 游戏引擎项目.
 
 ## 开始使用
 
-构建需要 CMake 3.24 或更高版本, Ninja, 支持 C++20 的编译器, LunarG Vulkan SDK 和 vcpkg. Windows 开发使用 MSVC x64 工具链.
+构建需要 CMake 3.24 或更高版本, Ninja, 支持 C++20 的编译器和 vcpkg. Slang 和 Develop 使用的 Vulkan validation layer 由项目获取, 无需安装 Vulkan SDK. 运行需要支持 Vulkan 1.4 的 GPU 和驱动. Windows 开发使用 MSVC x64 工具链.
 
 使用 Rider 时, 打开 `Engine/CMakeLists.txt` 或 `Engine/` 文件夹. 日常开发选择 `Develop`, 对应 CMake 的 `Debug`; 优化构建选择 `Release`. 启动目标为 `SnowyArkEditor`.
 

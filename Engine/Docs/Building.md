@@ -15,10 +15,18 @@
 
 另外需要:
 
-- LunarG Vulkan SDK 1.4 或更高版本, 默认装在 `C:\VulkanSDK\<version>`. 安装后确认系统环境变量 `VULKAN_SDK` 已设置, `%VULKAN_SDK%\Bin` 在 `PATH` 中, 并且 `slangc.exe` 可运行. CMake 用 `find_package(Vulkan 1.4)` 检查所选 Vulkan headers 的版本, 搜索顺序见 [CMake 维护](#cmake-维护). 通过这项检查只说明编译用的 headers 至少是 1.4. SDK 不安 GPU 驱动, 运行时的 loader 和 GPU 仍可能低于 1.4. 运行编辑器要求 loader 和 GPU 都报告 Vulkan 1.4, 可在 `vulkaninfo` 里看各设备的 `apiVersion`. 装完后必须重启终端和 Rider, 否则 CMake 看不到这些变量.
-- vcpkg, 本机设置 `VCPKG_ROOT`. 共享 Preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式. 当前清单在 `Engine/vcpkg.json`, 依赖 `glfw3`, `glm`, `imgui`, `spdlog`, `stb` 和 `tinyobjloader`. ImGui 启用 `glfw-binding` 和 `vulkan-binding`, 固定基线对应 1.92.8. MSVC 开发者命令行可能会把 `VCPKG_ROOT` 改成 Visual Studio 自带的 vcpkg; 若要用自己的克隆, 在调用 `vcvars` 之后重新设置 `VCPKG_ROOT`.
+- 支持 Vulkan 1.4 的 GPU 和对应驱动. 构建不需要安装 LunarG Vulkan SDK, 也不需要设置 `VULKAN_SDK` 或将 SDK 加入 `PATH`. Vulkan headers 和 loader 由 vcpkg 提供; GPU 驱动仍由操作系统和硬件厂商安装.
+- vcpkg, 本机设置 `VCPKG_ROOT`. 共享 Preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式. 当前清单在 `Engine/vcpkg.json`, 运行库包括 `glfw3`, `glm`, `imgui`, `spdlog`, `stb` 和 `tinyobjloader`; `shader-slang` 作为 host 依赖提供编译 Shader 的工具. Debug 配置在 `project()` 前自动启用清单的 `validation` feature, 获取 `vulkan-validationlayers`; Release 不启用此 feature. ImGui 启用 `glfw-binding` 和 `vulkan-binding`. MSVC 开发者命令行可能会把 `VCPKG_ROOT` 改成 Visual Studio 自带的 vcpkg; 若要用自己的克隆, 在调用 `vcvars` 之后重新设置 `VCPKG_ROOT`.
 
 `Engine/CMakeLists.txt` 是引擎的构建入口. 共享配置位于 `Engine/CMakePresets.json`, CMake 辅助文件位于 `Engine/CMake/`, 依赖清单位于 `Engine/vcpkg.json`.
+
+清单保留 `builtin-baseline`, 并用 `overrides` 精确固定直接依赖, 开发用 validation layer, 以及间接依赖 `vulkan-headers`, `vulkan-loader` 的版本和 `port-version`. 后者是 vcpkg 打包修订号, 不属于上游库版本. 具体版本以清单为准; 其余间接依赖仍由基线和依赖约束解析.
+
+依赖按库单独升级: 修改目标库的 override, 保留其余 override 和 baseline, 检查 vcpkg 安装计划中的直接及间接依赖变化, 完成两套配置的构建和相关测试. Override 会覆盖其他依赖的版本要求, 升级时须核对依赖间的兼容性. 更新 baseline 单独评估, 不作为日常单库升级的附带操作. 版本字段与解析规则见 [vcpkg 版本管理](https://learn.microsoft.com/zh-cn/vcpkg/users/versioning).
+
+Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/`, 包含 layer 的 JSON, DLL 及其 vcpkg DLL 依赖. 应用使用 Debug 构建, layer 使用包内的优化构建, 以减少诊断开销; validation 和同步检查照常启用. 部署目标每次构建检查更新, 不要求程序重新链接. 程序在 GLFW 初始化前将当前进程的 `VK_LAYER_PATH` 指向此目录, 因此从 Rider 或直接启动都使用项目版本, 不依赖 SDK 的系统注册. 缺少项目 manifest 时明确报错, 重新构建对应目标即可恢复. Release 不获取、部署或主动启用 validation layer.
+
+首次配置需要下载 Slang 工具包并编译 validation layer 及其依赖, 后续可复用 vcpkg 二进制缓存. Slang 仅在构建时使用, 不随编辑器部署. 从依赖本机 SDK 的旧缓存迁移时, 建议用 `cmake --fresh --preset Develop` 和 `cmake --fresh --preset Release` 重新配置, 避免旧 Vulkan headers / library 路径继续生效.
 
 ## 编译与测试
 
@@ -53,7 +61,7 @@ cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-`SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt32 模型和 UInt16 / UInt32 color-only 三角形, 覆盖帧槽复用, 实际窗口尺寸变化及零尺寸跳帧后的恢复. 深度回归使用测试内的 Vulkan occlusion query 检查 Less 遮挡, 测试与写入开关, 以及图像重用时的清除, 详见 [深度缓冲](Decisions/DepthBuffering.md#示例与验证). 构建测试目标时同步更新其 Shader 副本. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查: 初始化时检查并启用 `VK_EXT_debug_utils`, 以及由 `VK_LAYER_KHRONOS_validation` 提供的 `VK_EXT_validation_features`; 缺少所需 layer 或扩展时明确报错. Release 不启用这些诊断功能.
+`SNOWYARK_GPU_TESTS` 默认关闭, 可用 `-DSNOWYARK_GPU_TESTS=OFF` 恢复. 开启后 CTest 增加 `SnowyArkGpuTests`, 用 `SnowyArkTests --gpu` 运行, 超时为 30 秒. 测试经 GAL 创建暂存上传的顶点与索引缓冲, 检查无效布局, 缓冲混绑, 偏移, 索引范围, 录制状态重置与重复初始化, 并交替提交 UInt32 模型和 UInt16 / UInt32 color-only 三角形, 覆盖帧槽复用, 实际窗口尺寸变化及零尺寸跳帧后的恢复. 深度回归使用测试内的 Vulkan occlusion query 检查 Less 遮挡, 测试与写入开关, 以及图像重用时的清除, 详见 [深度缓冲](Decisions/DepthBuffering.md#示例与验证). 构建测试目标时同步更新其 Shader 副本. GPU 测试还检查 Develop 实际加载的 validation DLL 位于程序旁的 `VulkanLayers/`. 负向用例会输出预期的引擎错误日志; 未捕获异常, 检查失败或 Vulkan validation 消息会使该 CTest 失败. Develop 启用 validation 和同步检查: 初始化时检查并启用 `VK_EXT_debug_utils`, 以及由 `VK_LAYER_KHRONOS_validation` 提供的 `VK_EXT_validation_features`; 缺少所需 layer 或扩展时明确报错. Release 不启用这些诊断功能.
 
 Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编号和阶段, 集合中的空指针 / 错误用途 / 缺失或未知 binding / 无效范围, 创建管线身份不匹配, 缺失资源的 draw, 以及重新绑定管线后的状态重置. 每帧依据已完成的槽更新独立 UBO, 并通过真实 GPU 提交覆盖复用和重建. GLM Uniform 布局探针使用生产 Shader 和 occlusion query 验证平移后的几何体到达预期屏幕区域, 详见 [矩阵与画面](Decisions/UniformBuffers.md#矩阵与画面).
 
@@ -147,7 +155,7 @@ Rider 支持直接打开, 构建和调试 CMake 工程, 参见 [JetBrains 官方
 
 Preset 只提供两项 configure preset 和对应的 test preset. 命令行构建直接指定构建目录, 不使用 build preset, 以免 Rider 同时导入 configure/build 后产生重复配置. 格式见 [CMake Presets](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html).
 
-共享配置写入 `Engine/CMakePresets.json`, 不硬编码本机编译器, SDK 或 IDE 安装路径. `VULKAN_SDK` 和 `VCPKG_ROOT` 从环境变量读取. 编译器路径由 Rider 的本机工具链管理. 机器相关的 CMake 设置可以放在 `Engine/CMakeUserPresets.json`, 此文件和 `.idea/` 都由 Git 忽略.
+共享配置写入 `Engine/CMakePresets.json`, 不硬编码本机编译器, SDK 或 IDE 安装路径. `VCPKG_ROOT` 从环境变量读取. 编译器路径由 Rider 的本机工具链管理. 机器相关的 CMake 设置可以放在 `Engine/CMakeUserPresets.json`, 此文件和 `.idea/` 都由 Git 忽略.
 
 项目的构建边界和依赖清单归属见 [构建与依赖配置](Architecture.md#构建与依赖配置), 其他生成内容的位置见 [生成目录](Architecture.md#生成目录).
 
@@ -157,9 +165,9 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
 - C++20 要求由 `SnowyArkProjectOptions` 声明, Runtime 通过 `PUBLIC` 依赖传递给使用方. Editor 和 Tests 从 Runtime 继承, 独立 ShaderCompiler 直接引用. `SnowyArkWarnings` 只由项目目标私有使用, 不应用到第三方目标. `glfw` 和 `Vulkan::Vulkan` 是 Runtime 的 `PRIVATE` 使用依赖; Tests 为隔离的后端深度探针单独私有链接 `Vulkan::Vulkan`, 不将 Vulkan 类型引入上层引擎接口. `SnowyArk` 是静态库, 链接时仍会把它们传给 Editor 和 Tests. stb 的 include 目录以 `SYSTEM PRIVATE` 加入 Runtime, 不传播到公开头文件. `tinyobjloader::tinyobjloader` 同样由 Runtime 私有链接, OBJ 类型只出现在 Mesh 实现中. GLM 通过 `glm::glm-header-only` 作为 Runtime 的 `PUBLIC` 依赖, 为包含 Uniform 公开头文件的调用方传递头文件使用要求; 矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md#矩阵与画面). 依赖可见性遵循 [CMake target 规则](https://cmake.org/cmake/help/latest/guide/tutorial/In-Depth%20CMake%20Target%20Commands.html).
-- `spdlog::spdlog` 由 Runtime 私有链接, 使用 vcpkg 清单基线中的版本与默认 fmt 依赖. 下游仅使用 `SnowyArk::Log`, 不需要包含 spdlog 头文件; 静态库的链接依赖和 Windows DLL 部署仍由 CMake / vcpkg 传递和处理.
-- `SnowyArkEditorUI` 公开链接 `SnowyArk`, 私有链接 `imgui::imgui`, GLFW 和 Vulkan; 可执行编辑器通过它使用 UI, Runtime 核心库不链接 ImGui. Tests 链接 EditorUI, 并因测试检查 ImGui context 和绘制数据而私有链接 ImGui. ImGui 查找位于 Editor 构建入口, 使用清单基线中的官方 1.92.8 port, 不维护本地补丁或 overlay port. 整个 Engine 的构建入口仍配置 Editor 并安装清单中的 ImGui; 当前没有仅配置 Runtime 的开关.
-- Runtime, EditorUI 后端适配和 Vulkan 探针优先使用 `find_package(Vulkan)` 选定的 include 目录, 避免其他依赖目录中的 Vulkan 副本导致 Vulkan-Hpp 对象混用不同版本. EditorUI 后端适配使用与 Runtime 相同的 Vulkan-Hpp 和平台宏. 新构建树通常选择 vcpkg 的 headers; 旧缓存可继续使用 SDK, 两者都必须至少为 1.4. 从未安装 ImGui 的旧构建树升级时, 完整重编译两套配置.
+- `spdlog::spdlog` 由 Runtime 私有链接, 使用 vcpkg 清单固定的版本. 清单关闭 spdlog 的默认 features, 仅保留 `tz-offset`; 当前 port 在未启用 `fmt` feature 时自动设置 `SPDLOG_USE_STD_FORMAT`, 因而使用 C++20 `std::format`, 不依赖 fmt. 不在引擎中单独定义该宏, 以免与编译好的 spdlog 配置不一致. 下游仅使用 `SnowyArk::Log`, 不需要包含 spdlog 头文件; Windows DLL 部署仍由 CMake / vcpkg 处理.
+- `SnowyArkEditorUI` 公开链接 `SnowyArk`, 私有链接 `imgui::imgui`, GLFW 和 Vulkan; 可执行编辑器通过它使用 UI, Runtime 核心库不链接 ImGui. Tests 链接 EditorUI, 并因测试检查 ImGui context 和绘制数据而私有链接 ImGui. ImGui 查找位于 Editor 构建入口, 使用清单固定的官方 port, 不维护本地补丁或 overlay port. 整个 Engine 的构建入口仍配置 Editor 并安装清单中的 ImGui; 当前没有仅配置 Runtime 的开关.
+- Runtime, EditorUI 后端适配和 Vulkan 探针优先使用 `find_package(Vulkan)` 选定的 include 目录, 避免其他依赖目录中的 Vulkan 副本导致 Vulkan-Hpp 对象混用不同版本. EditorUI 后端适配使用与 Runtime 相同的 Vulkan-Hpp 和平台宏. 两套构建使用 vcpkg 提供的 Vulkan headers 和 loader 链接库. `slangc` 仅从 vcpkg host triplet 的 `tools/shader-slang` 查找, 不搜索系统 `PATH` 或 SDK; 重新配置会清除旧 `SNOWYARK_SLANGC` 缓存. Shader 编译规则同时依赖源文件和编译器文件. 头文件和库的实际来源由 CMake 查找结果及缓存决定, override 固定 vcpkg 包版本, 不强制覆盖旧缓存中的 SDK 路径; 两者都必须至少为 1.4. 从未安装 ImGui 的旧构建树升级时, 完整重编译两套配置.
 - 保留上文列出的两份构建配置. 优化参数, 调试信息和 `NDEBUG` 由 CMake 的标准 build type 管理, 不手工覆盖全局编译器 flags.
 
 自动收集是本项目为减少清单维护作出的取舍. [CMake 官方仍推荐显式列出源文件](https://cmake.org/cmake/help/latest/command/file.html#glob), 因为目录扫描有构建开销, 且 `CONFIGURE_DEPENDS` 不保证兼容所有生成器. 更换生成器时需要重新验证源码自动发现; 若扫描成本影响构建速度, 再改用显式清单.

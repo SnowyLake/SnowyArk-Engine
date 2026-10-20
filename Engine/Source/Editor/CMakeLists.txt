@@ -57,3 +57,4 @@ add_custom_target(SnowyArkEditorAssets
     COMMENT "Copying shaders, textures and models next to SnowyArkEditor"
 )
 add_dependencies(SnowyArkEditor SnowyArkEditorAssets)
+snowyark_deploy_validation(SnowyArkEditor)

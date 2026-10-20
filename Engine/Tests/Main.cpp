@@ -154,6 +154,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
         return;
     }
     auto swapChain = device->CreateSwapChain(window);
+    CheckValidationLayerModule();
     ShaderLibrary shaders;
     if (!shaders.Load("Passes/Triangle.spv") || !shaders.Load("Passes/TextureProbe.spv"))
     {

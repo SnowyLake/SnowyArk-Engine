@@ -622,7 +622,7 @@ void VulkanDevice::CreateInstance(const std::span<const char* const> instanceExt
 {
     if (m_Context.enumerateInstanceVersion() < VK_API_VERSION_1_4)
     {
-        Log::Fatal("The Vulkan loader does not support Vulkan 1.4. Install LunarG Vulkan SDK 1.4 or later.");
+        Log::Fatal("The Vulkan loader does not support Vulkan 1.4. Rebuild to deploy the project's Vulkan loader.");
     }
 
     std::vector<const char*> extensions(instanceExtensions.begin(), instanceExtensions.end());
@@ -634,7 +634,7 @@ void VulkanDevice::CreateInstance(const std::span<const char* const> instanceExt
         const std::vector<vk::LayerProperties> layerProperties = m_Context.enumerateInstanceLayerProperties();
         if (!HasLayer(layerProperties, "VK_LAYER_KHRONOS_validation"))
         {
-            Log::Fatal("VK_LAYER_KHRONOS_validation is not available. Install the LunarG Vulkan SDK.");
+            Log::Fatal("VK_LAYER_KHRONOS_validation is not available. Rebuild the Develop target and check its VulkanLayers directory.");
         }
         layers.push_back("VK_LAYER_KHRONOS_validation");
         if (!HasExtension(m_Context.enumerateInstanceExtensionProperties(), VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
@@ -644,7 +644,7 @@ void VulkanDevice::CreateInstance(const std::span<const char* const> instanceExt
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         if (!HasExtension(m_Context.enumerateInstanceExtensionProperties(std::string { "VK_LAYER_KHRONOS_validation" }), VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME))
         {
-            Log::Fatal("VK_EXT_validation_features is not provided by VK_LAYER_KHRONOS_validation. Update the LunarG Vulkan SDK.");
+            Log::Fatal("VK_EXT_validation_features is not provided by VK_LAYER_KHRONOS_validation. Check the project's validation layer version and deployment.");
         }
         extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
     }

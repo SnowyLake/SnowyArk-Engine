@@ -1,6 +1,7 @@
 #include <Runtime/Platform/Window.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <utility>
 
@@ -12,6 +13,7 @@
 #include <GLFW/glfw3native.h>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Path.h>
 
 namespace SnowyArk
 {
@@ -39,6 +41,21 @@ bool Window::Create(const WindowDesc& desc)
         Log::Error("Window size is too large ({}x{}).", desc.width, desc.height);
         return false;
     }
+
+#ifndef NDEBUG
+    // GLFW can query Vulkan before the device is created.
+    const std::filesystem::path layerDirectory = Path::ExecutableDirectory() / "VulkanLayers";
+    if (!std::filesystem::is_regular_file(layerDirectory / "VkLayer_khronos_validation.json"))
+    {
+        Log::Error("Project Vulkan validation layer is missing. Rebuild the Develop target to deploy it.");
+        return false;
+    }
+    if (!SetEnvironmentVariableW(L"VK_LAYER_PATH", layerDirectory.c_str()))
+    {
+        Log::Error("Failed to configure the project Vulkan validation layer path (Win32 error {}).", GetLastError());
+        return false;
+    }
+#endif
 
     if (glfwInit() != GLFW_TRUE)
     {

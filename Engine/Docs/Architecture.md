@@ -95,7 +95,7 @@ SnowyArk-Engine/
 
 `Engine/CMake/` 保存编译选项, 警告和依赖配置辅助文件. 编译命令和 Rider 设置见 [构建与运行](Building.md), 源文件收集, 平台选择和编译选项的传递规则见 [CMake 维护](Building.md#cmake-维护).
 
-`Engine/vcpkg.json` 保存包依赖清单, 当前包含 `glfw3`, `glm`, `imgui`, `spdlog`, `stb` 和 `tinyobjloader`. ImGui 直接使用固定基线中的官方 port, 启用 GLFW 和 Vulkan bindings; 错误处理边界见 [内部 UI](Decisions/InternalUI.md#同步与资源生命周期). `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 使用 CMake `find_package(Vulkan)` 选定的版本, 搜索顺序优先于其他依赖目录中的副本; 新构建树通常使用 vcpkg 安装的 headers, 已有缓存也可选择本机 SDK. `slangc` 来自本机 LunarG SDK.
+`Engine/vcpkg.json` 保存包依赖清单, 包含运行库, Slang host 工具和 Develop 的 Vulkan validation layer, 版本固定与升级方式见 [环境准备](Building.md#环境准备). ImGui 使用清单固定的官方 port, 启用 GLFW 和 Vulkan bindings; 错误处理边界见 [内部 UI](Decisions/InternalUI.md#同步与资源生命周期). `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 使用 CMake `find_package(Vulkan)` 选定的版本, 搜索顺序优先于其他依赖目录中的副本; 新构建树通常使用 vcpkg 安装的 headers, 已有缓存也可选择本机 SDK. `slangc` 由 vcpkg 获取, Develop 的 validation layer 由项目部署和加载; 具体路径与配置见 [环境准备](Building.md#环境准备).
 
 Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/` 目录, 依赖清单按实际需要添加. 各项目使用自己的 CMake 缓存, 仓库根目录不提供统一构建入口或 Preset.
 
@@ -121,7 +121,7 @@ Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/
 
 ## 日志
 
-运行时和编辑器通过 `<Runtime/Core/Log.h>` 中的 `SnowyArk::Log` 输出日志. `Info`, `Warning`, `Error` 和 `Write` 保持原有接口, 格式化重载继续使用 C++20 `std::format`, spdlog 负责同步输出. spdlog 仅作为 Runtime 的私有依赖, 不在引擎公开头文件中暴露其类型.
+运行时和编辑器通过 `<Runtime/Core/Log.h>` 中的 `SnowyArk::Log` 输出日志. `Info`, `Warning`, `Error` 和 `Write` 保持原有接口, 格式化重载使用 C++20 `std::format`, spdlog 负责同步输出. spdlog 也使用 `std::format`, 不再依赖 fmt; 配置方式见 [CMake 维护](Building.md#cmake-维护). spdlog 仅作为 Runtime 的私有依赖, 不在引擎公开头文件中暴露其类型.
 
 日志器在第一次输出时创建, 使用支持多线程的控制台 sink. Info 写 stdout, Warning 和 Error 写 stderr, 每条日志立即刷新; Windows 同时写调试器输出. 支持颜色的终端显示彩色级别标签, 重定向后的格式为 `[info] message`, `[warning] message` 或 `[error] message`. 当前只输出到控制台和调试器, 不创建日志文件或后台线程.
 

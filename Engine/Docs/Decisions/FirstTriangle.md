@@ -33,7 +33,7 @@ GAL 按小型 RHI 设计: `GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALP
 
 ## Shader 使用 Slang
 
-Shader 是 `Engine/Assets/Shaders/Passes/Triangle.slang`, 入口 `MainVertex` 和 `MainFragment`, 由 SDK 中的 `slangc` 编成一份 SPIR-V. 编译参数与教程相同: `-target spirv -profile spirv_1_4 -emit-spirv-directly -fvk-use-entrypoint-name`. 顶点着色器从 location 0 读取位置, 从 location 1 读取颜色, 从 location 2 读取 UV. 数据放在顶点缓冲和索引缓冲里, 见 [顶点缓冲](VertexBuffers.md); 资源绑定与采样见 [纹理图像](TextureImages.md).
+Shader 是 `Engine/Assets/Shaders/Passes/Triangle.slang`, 入口 `MainVertex` 和 `MainFragment`, 由 vcpkg 提供的 `slangc` 编成一份 SPIR-V. 编译参数与教程相同: `-target spirv -profile spirv_1_4 -emit-spirv-directly -fvk-use-entrypoint-name`. 顶点着色器从 location 0 读取位置, 从 location 1 读取颜色, 从 location 2 读取 UV. 数据放在顶点缓冲和索引缓冲里, 见 [顶点缓冲](VertexBuffers.md); 资源绑定与采样见 [纹理图像](TextureImages.md).
 
 `SnowyArkShaderCompiler` 仍是空入口. 运行时 `ShaderLibrary` 只读可执行文件旁的 SPIR-V.
 

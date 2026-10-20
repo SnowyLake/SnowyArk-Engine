@@ -19,7 +19,7 @@ function(snowyark_add_slang_shader targetName)
             -entry MainVertex
             -entry MainFragment
             -o "${outputFile}"
-        DEPENDS ${SHADER_SOURCES}
+        DEPENDS ${SHADER_SOURCES} "${SNOWYARK_SLANGC}"
         COMMENT "Compiling Slang shader ${SHADER_OUTPUT_NAME}"
         VERBATIM
     )

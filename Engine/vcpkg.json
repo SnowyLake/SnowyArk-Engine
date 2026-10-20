@@ -12,8 +12,78 @@
                 "vulkan-binding"
             ]
         },
-        "spdlog",
+        {
+            "name": "spdlog",
+            "default-features": false,
+            "features": [
+                "tz-offset"
+            ]
+        },
+        {
+            "name": "shader-slang",
+            "host": true
+        },
         "stb",
         "tinyobjloader"
+    ],
+    "features": {
+        "validation": {
+            "description": "Project-local Vulkan validation for Develop builds.",
+            "dependencies": [
+                "vulkan-validationlayers"
+            ]
+        }
+    },
+    "overrides": [
+        {
+            "name": "glfw3",
+            "version": "3.4",
+            "port-version": 1
+        },
+        {
+            "name": "glm",
+            "version": "1.0.3",
+            "port-version": 0
+        },
+        {
+            "name": "imgui",
+            "version": "1.92.8",
+            "port-version": 1
+        },
+        {
+            "name": "spdlog",
+            "version-semver": "1.17.0",
+            "port-version": 1
+        },
+        {
+            "name": "shader-slang",
+            "version": "2026.7.1",
+            "port-version": 0
+        },
+        {
+            "name": "stb",
+            "version-date": "2024-07-29",
+            "port-version": 1
+        },
+        {
+            "name": "tinyobjloader",
+            "version-string": "2.0.0rc13",
+            "port-version": 0
+        },
+        {
+            "name": "vulkan-headers",
+            "version": "1.4.350.1",
+            "port-version": 0
+        },
+        {
+            "name": "vulkan-loader",
+            "version": "1.4.350.1",
+            "port-version": 0
+        },
+        {
+            "name": "vulkan-validationlayers",
+            "version": "1.4.350.1",
+            "port-version": 1
+        }
     ]
 }

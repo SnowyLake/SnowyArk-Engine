@@ -59,3 +59,4 @@ add_custom_target(SnowyArkTestAssets
     DEPENDS SnowyArkTriangleShader SnowyArkTextureProbeShader
 )
 add_dependencies(SnowyArkTests SnowyArkTestAssets)
+snowyark_deploy_validation(SnowyArkTests)

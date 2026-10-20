@@ -15,7 +15,7 @@
 
 ## 模块与帧流程
 
-Dear ImGui 通过 vcpkg 清单的固定基线使用官方 1.92.8 port, 启用 `glfw-binding` 和 `vulkan-binding`. 两个官方后端由该 port 编入 `imgui::imgui`, 不维护本地补丁或自定义 port. API 依据 [该版本 Vulkan 后端](https://github.com/ocornut/imgui/blob/v1.92.8/backends/imgui_impl_vulkan.h) 和 [GLFW 后端](https://github.com/ocornut/imgui/blob/v1.92.8/backends/imgui_impl_glfw.h).
+Dear ImGui 通过 vcpkg 清单的 override 固定使用官方 1.92.8 port, 启用 `glfw-binding` 和 `vulkan-binding`. 两个官方后端由该 port 编入 `imgui::imgui`, 不维护本地补丁或自定义 port. API 依据 [该版本 Vulkan 后端](https://github.com/ocornut/imgui/blob/v1.92.8/backends/imgui_impl_vulkan.h) 和 [GLFW 后端](https://github.com/ocornut/imgui/blob/v1.92.8/backends/imgui_impl_glfw.h).
 
 `Editor/UI/EditorUI` 持有 context, 主题, 模型面板和 `GALUIRenderer`, 由 `EditorApplication` 创建与关闭. `WindowUI` 是独立平台适配入口, Windows 实现在 `Runtime/Platform/Windows/UI/` 内部接入官方 GLFW backend, 安装并串联已有输入回调, 不公开 GLFW 指针. `GALUIRenderer::Create` 是独立渲染适配入口, Vulkan 实现在 `Runtime/GAL/Vulkan/UI/` 内, 不向 Editor 暴露 Vulkan 类型. 通用 Window 和 GALDevice 不再创建或更新 UI.
 
