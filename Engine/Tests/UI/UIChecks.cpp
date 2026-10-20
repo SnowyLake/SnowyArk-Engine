@@ -37,11 +37,7 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
         ui.BeginFrame();
         if (rendered % 3 != 1)
         {
-            ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f));
-            ImGui::SetNextWindowSize(ImVec2(280.0f, 100.0f));
-            ImGui::Begin("Model regression");
-            ImGui::SliderFloat("Z rotation", &rotationDegrees, 0.0f, 360.0f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::End();
+            ui.DrawModelPanel(rotationDegrees);
         }
         ui.EndFrame();
         if (rendered % 3 != 1)
