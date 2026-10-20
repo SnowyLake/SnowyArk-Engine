@@ -11,7 +11,7 @@
 
 ## 环境准备
 
-构建需要 CMake 3.24 或更高版本, Ninja 和支持 C++20 的编译器. Windows 开发使用 MSVC x64 工具链. 在命令行构建前, 打开已初始化编译器环境的 MSVC x64 开发者终端.
+构建需要 CMake 3.24 或更高版本, Ninja 和支持 C++20 的编译器. Windows 开发使用 MSVC x64 工具链. 在命令行构建前, 打开已初始化编译器环境的 MSVC x64 开发者终端. 两套 Preset 都指定 `cl` 编译器, target 和 host triplet 均为 `x64-windows`.
 
 另外需要:
 
@@ -130,7 +130,7 @@ const vk::RenderingInfo renderingInfo {
 Rider 支持直接打开, 构建和调试 CMake 工程, 参见 [JetBrains 官方说明](https://blog.jetbrains.com/dotnet/2026/03/20/rider-2026-1-release-candidate/).
 
 1. 打开 `Engine/CMakeLists.txt` 并作为项目加载, 或打开 `Engine/` 文件夹. 仓库根目录没有 CMake 入口.
-2. 在 `Settings > Build, Execution, Deployment > Toolchains` 中选择 Visual Studio/MSVC 工具链, 使用 x64/amd64 架构, 并确认 CMake 与 Ninja 可用.
+2. 在 `Settings > Build, Execution, Deployment > Toolchains` 中配置名为 `Visual Studio` 的 MSVC 工具链, 使用 x64/amd64 架构, 并确认 CMake 与 Ninja 可用. Preset 的 JetBrains vendor 字段按此名称选择工具链.
 3. 在 `Settings > Build, Execution, Deployment > CMake` 中启用导入的 `Develop` 和 `Release` 配置. 若未自动导入, 通过 `Find Action` 执行 `Load CMake Presets`, 然后重新加载 CMake 项目.
 4. 选择 `SnowyArkEditor` 运行目标. 使用 `Develop` 调试, 使用 `Release` 检查优化构建.
 
