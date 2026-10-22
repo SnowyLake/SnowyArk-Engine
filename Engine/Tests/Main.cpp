@@ -237,6 +237,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     shortIndexBuffer = device->CreateBuffer({ .usage = BufferUsage::Index, .initialData = std::as_bytes(std::span { shortIndices }) });
     Require(vertexBuffer->GetSize() == sizeof(vertices) && vertexBuffer->GetUsage() == BufferUsage::Vertex, "Buffer preserves size and usage");
     Require(device->CreateBuffer({}) == nullptr, "Empty upload is rejected");
+    RequireThrows([&] { device->CreateBuffer({ .usage = static_cast<BufferUsage>(-1) }); }, "Invalid usage with empty data is rejected");
     RequireThrows([&] { device->CreateBuffer({ .usage = static_cast<BufferUsage>(-1), .initialData = vertexBytes }); }, "Invalid usage is rejected");
     RequireThrows([&] { vertexBuffer->Write(vertexBytes); }, "Static buffers reject host writes");
     RequireThrows([&] { device->CreateBuffer({ .usage = BufferUsage::Uniform }); }, "Zero uniform size is rejected");

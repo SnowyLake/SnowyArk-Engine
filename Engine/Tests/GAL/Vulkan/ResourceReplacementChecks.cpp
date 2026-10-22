@@ -38,8 +38,7 @@ void TestRunner::RunResourceReplacementChecks(GALDevice& device, GALSwapChain& s
                                                     .vertexBindings = std::span { &vertexBinding, 1 },
                                                     .vertexAttributes = attributes,
                                                     .resourceBindings = layout });
-    constexpr ResourceBinding probeLayout[] { { .binding = 0, .type = ResourceType::UniformBuffer, .stages = ShaderStages::Fragment }, layout[1] };
-    auto probe = device.CreateGraphicsPipeline({ .shaderSpirv = shaders.GetSpirv("Passes/ColorProbe.spv"), .colorFormat = swapChain.GetColorFormat(), .resourceBindings = probeLayout });
+    auto probe = CreateColorProbePipeline(device, shaders, swapChain.GetColorFormat());
     auto probeSampler = device.CreateSampler({ .minFilter = Filter::Nearest, .magFilter = Filter::Nearest });
     std::array<std::unique_ptr<GALTexture>, 2> textures;
     std::unique_ptr<GALSampler> sampler;
@@ -60,12 +59,10 @@ void TestRunner::RunResourceReplacementChecks(GALDevice& device, GALSwapChain& s
     for (auto& frame : frames)
     {
         frame.color = device.CreateTexture({ .extent = { 64, 64 }, .format = Format::R8G8B8A8Unorm, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
-        const SampledTextureBinding texture { .binding = 1, .texture = frame.color.get(), .sampler = probeSampler.get() };
         for (size_t index = 0; index < frame.probes.size(); ++index)
         {
             frame.expected[index] = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(Color) });
-            const UniformBufferBinding uniform { .buffer = frame.expected[index].get(), .size = sizeof(Color) };
-            frame.probes[index] = device.CreateResourceSet(*probe, std::span { &uniform, 1 }, std::span { &texture, 1 });
+            frame.probes[index] = CreateColorProbeResources(device, *probe, *frame.expected[index], *frame.color, *probeSampler);
         }
     }
     constexpr uint8_t pixels[3][2][4] { { { 255, 0, 0, 255 }, { 0, 255, 0, 255 } }, { { 0, 0, 255, 255 }, { 255, 255, 0, 255 } }, { { 64, 128, 192, 255 }, { 192, 64, 128, 255 } } };

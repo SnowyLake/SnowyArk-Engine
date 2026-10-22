@@ -28,11 +28,7 @@ void TestRunner::RunOffscreenChecks(GALDevice& device, GALSwapChain& swapChain, 
     constexpr ResourceBinding sampledLayout { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment };
     auto composite =
         device.CreateGraphicsPipeline({ .shaderSpirv = shaders.GetSpirv("Passes/Composite.spv"), .colorFormat = swapChain.GetColorFormat(), .resourceBindings = std::span { &sampledLayout, 1 } });
-    constexpr ResourceBinding probeLayout[] {
-        { .binding = 0, .type = ResourceType::UniformBuffer, .stages = ShaderStages::Fragment },
-        sampledLayout,
-    };
-    auto probe = device.CreateGraphicsPipeline({ .shaderSpirv = shaders.GetSpirv("Passes/ColorProbe.spv"), .colorFormat = swapChain.GetColorFormat(), .resourceBindings = probeLayout });
+    auto probe = CreateColorProbePipeline(device, shaders, swapChain.GetColorFormat());
     std::array<std::unique_ptr<GALBuffer>, 3> uniforms;
     for (size_t index = 0; index < uniforms.size(); ++index)
     {
@@ -53,13 +49,11 @@ void TestRunner::RunOffscreenChecks(GALDevice& device, GALSwapChain& swapChain, 
     {
         frame.first = device.CreateTexture({ .extent = { 64, 64 }, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
         frame.second = device.CreateTexture({ .extent = { 32, 32 }, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
-        SampledTextureBinding binding { .binding = 1, .texture = frame.first.get(), .sampler = sampler.get() };
+        const SampledTextureBinding binding { .binding = 1, .texture = frame.first.get(), .sampler = sampler.get() };
         frame.firstSet = device.CreateResourceSet(*composite, {}, std::span { &binding, 1 });
-        binding.texture = frame.second.get();
         for (size_t index = 0; index < frame.probes.size(); ++index)
         {
-            const UniformBufferBinding uniform { .binding = 0, .buffer = uniforms[index].get(), .size = sizeof(Color) };
-            frame.probes[index] = device.CreateResourceSet(*probe, std::span { &uniform, 1 }, std::span { &binding, 1 });
+            frame.probes[index] = CreateColorProbeResources(device, *probe, *uniforms[index], *frame.second, *sampler);
         }
     }
     const auto frameCount = device.GetFrameCount() * 2;

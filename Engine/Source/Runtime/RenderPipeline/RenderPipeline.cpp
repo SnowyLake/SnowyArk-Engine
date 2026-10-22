@@ -27,8 +27,7 @@ RenderPipeline::~RenderPipeline()
 
 bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain)
 {
-    if (m_Pipeline != nullptr || m_CompositionPipeline != nullptr || m_CompositionSampler != nullptr || m_VertexBuffer != nullptr || m_IndexBuffer != nullptr || m_Texture != nullptr ||
-        m_Sampler != nullptr || !m_Frames.empty())
+    if (m_Pipeline != nullptr)
     {
         return false;
     }
@@ -36,10 +35,6 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/VikingRoom.png");
     auto texture = device.CreateTexture({ .extent = { image.width, image.height }, .initialData = image.pixels });
     auto sampler = device.CreateSampler({ .maxAnisotropy = 16.0f });
-    if (texture == nullptr || sampler == nullptr)
-    {
-        return false;
-    }
 
     BufferDesc vertexDesc;
     vertexDesc.usage = BufferUsage::Vertex;
@@ -70,10 +65,6 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     desc.frontFace = FrontFace::CounterClockwise;
     desc.depth = { .format = device.GetDepthFormat(), .testEnabled = true, .writeEnabled = true };
     std::unique_ptr<GALPipelineState> pipeline = device.CreateGraphicsPipeline(desc);
-    if (pipeline == nullptr)
-    {
-        return false;
-    }
 
     constexpr ResourceBinding compositionLayout { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment };
     auto compositionPipeline =
@@ -85,17 +76,9 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     for (uint32_t index = 0; index < device.GetFrameCount(); ++index)
     {
         auto uniforms = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(RenderTransforms) });
-        if (uniforms == nullptr)
-        {
-            return false;
-        }
         const UniformBufferBinding binding { .binding = 0, .buffer = uniforms.get(), .size = sizeof(RenderTransforms) };
         const SampledTextureBinding textureBinding { .binding = 1, .texture = texture.get(), .sampler = sampler.get() };
         auto resources = device.CreateResourceSet(*pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
-        if (resources == nullptr)
-        {
-            return false;
-        }
         FrameResources frame { .uniforms = std::move(uniforms), .resources = std::move(resources) };
         UpdateFrameTargets(device, frame, swapChain.GetExtent(), *compositionPipeline, *compositionSampler);
         frames.push_back(std::move(frame));

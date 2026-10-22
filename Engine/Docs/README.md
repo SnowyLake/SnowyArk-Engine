@@ -1,34 +1,22 @@
-# SnowyArk 文档
+# SnowyArk 开发文档
 
 ## 目录
 
 - [阅读入口](#阅读入口)
-- [当前文档范围](#当前文档范围)
+- [维护范围](#维护范围)
 
 ## 阅读入口
 
-| 需要了解的内容 | 文档 |
+| 工作 | 文档 |
 | --- | --- |
-| 项目用途和当前进度 | [项目介绍](../../README.md) |
-| 配置开发环境, 编译, 运行测试和使用 Rider | [构建与运行](Building.md) |
-| 修改源文件收集, 平台选择和编译选项 | [CMake 维护](Building.md#cmake-维护) |
-| 目录用途, 模块职责和依赖关系 | [工程结构](Architecture.md) |
-| 日志接口, 输出位置和 Fatal 行为 | [日志](Architecture.md#日志) |
-| 第一个三角形的窗口, GAL 和 Shader 决策 | [第一个三角形相关决策](Decisions/FirstTriangle.md) |
-| 顶点缓冲, 索引缓冲和矩形示例 | [顶点缓冲](Decisions/VertexBuffers.md) |
-| Uniform 缓冲, 资源集合, 帧槽与 MVP | [Uniform 缓冲](Decisions/UniformBuffers.md) |
-| 图像解码, GAL 纹理与采样器, 上传和 Shader 采样 | [纹理图像](Decisions/TextureImages.md) |
-| 深度附件, 深度测试, 帧槽资源与尺寸变化 | [深度缓冲](Decisions/DepthBuffering.md) |
-| OBJ 导入, 顶点去重, UInt32 网格与模型资产许可 | [模型加载](Decisions/ModelLoading.md) |
-| 离屏颜色附件, load / store, 状态依赖与采样合成 | [离屏附件与资源状态](Decisions/OffscreenRendering.md) |
-| 剔除, 混合, 深度比较, 线性格式, 多对象与资源替换 | [绘制状态与资源替换](Decisions/DrawingStates.md) |
-| Dear ImGui 接入, 模型旋转面板与 UI 生命周期 | [内部 UI](Decisions/InternalUI.md) |
-| AI 修改代码, 验证结果和维护文档的要求 | [开发约定](../../AGENTS.md) |
+| 了解当前能力, 模块边界, 应用生命周期和扩展方向 | [架构](Architecture.md) |
+| 配置环境, 构建, Rider, 依赖升级与 CMake 维护 | [构建与运行](Building.md) |
+| 使用或扩展 GPU 资源, 帧同步, 附件和绘制接口 | [GAL 契约](GAL.md) |
+| 修改模型, 图像, Shader 导入及 CPU/GPU 数据布局 | [资产与数据约定](Assets.md) |
+| 选择回归测试, 理解探针结果与未覆盖范围 | [测试与验证](Testing.md) |
 
-第一次接触项目时, 先阅读项目介绍, 再按构建文档配置环境. 修改代码前, 查看工程结构中对应模块的职责.
+## 维护范围
 
-## 当前文档范围
+文档按维护职责组织, 不按教程章节记录开发过程. 同一约定只在所属主题中完整说明, 其他文档链接引用; API 参数细节和局部不变量以公开头文件及实现为准.
 
-文档覆盖工程结构, CMake 配置和模块开发约定. 功能进度以 [当前状态](../../README.md#当前状态) 为准, 架构文档中的职责约定与已实现功能需要分开看.
-
-新增模块文档, 同步说明和润色要求见 [文档与记录](../../AGENTS.md#文档与记录).
+当前能力和边界集中在 [当前范围](Architecture.md#当前范围). 新功能同时更新对应主题和测试说明; 只有形成独立维护主题时再增加文档. AI 执行规范见根目录 [AGENTS.md](../../AGENTS.md).

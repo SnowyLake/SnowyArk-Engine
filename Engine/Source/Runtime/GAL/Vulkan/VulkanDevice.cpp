@@ -290,12 +290,6 @@ std::unique_ptr<GALBuffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
         buffer->Write(desc.initialData, 0);
         return buffer;
     }
-    if (desc.initialData.empty())
-    {
-        Log::Error("Buffer initial data is empty.");
-        return nullptr;
-    }
-
     vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eTransferDst;
     vk::PipelineStageFlags2 dstStage = vk::PipelineStageFlagBits2::eVertexAttributeInput;
     vk::AccessFlags2 dstAccess = vk::AccessFlagBits2::eVertexAttributeRead;
@@ -313,6 +307,12 @@ std::unique_ptr<GALBuffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
         break;
     default:
         Log::Fatal("Unsupported buffer usage.");
+    }
+
+    if (desc.initialData.empty())
+    {
+        Log::Error("Buffer initial data is empty.");
+        return nullptr;
     }
 
     const vk::DeviceSize size = desc.initialData.size();
@@ -1002,7 +1002,10 @@ void VulkanDevice::EnsureRenderFinishedSemaphores(const uint32_t imageCount)
         semaphores.emplace_back(m_Device, vk::SemaphoreCreateInfo {});
     }
 
-    WaitIdle();
+    if (!m_RenderFinishedSemaphores.empty())
+    {
+        WaitIdle();
+    }
     m_RenderFinishedSemaphores = std::move(semaphores);
 }
 

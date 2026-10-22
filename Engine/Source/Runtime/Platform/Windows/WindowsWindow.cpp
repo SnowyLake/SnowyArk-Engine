@@ -77,7 +77,6 @@ bool Window::Create(const WindowDesc& desc)
     }
 
     m_GlfwWindow = glfwWindow;
-    m_Title = title;
     glfwSetWindowUserPointer(glfwWindow, this);
     glfwSetFramebufferSizeCallback(glfwWindow, [](GLFWwindow* const window, const int width, const int height) { OnFramebufferSize(window, width, height); });
 
@@ -100,7 +99,7 @@ bool Window::Create(const WindowDesc& desc)
     }
     m_InstanceExtensions.assign(extensions, extensions + extensionCount);
 
-    Log::Info("Created window '{}' ({}x{}).", m_Title, m_Width, m_Height);
+    Log::Info("Created window '{}' ({}x{}).", title, m_Width, m_Height);
     return true;
 }
 

@@ -3,12 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 
 namespace SnowyArk
 {
 
 class GALDevice;
+class GALBuffer;
+class GALPipelineState;
+class GALResourceSet;
+enum class Format;
 class GALSwapChain;
 class GALTexture;
 class GALSampler;
@@ -79,6 +84,10 @@ public:
     }
 
 private:
+    static std::unique_ptr<GALPipelineState> CreateColorProbePipeline(GALDevice& device, ShaderLibrary& shaders, Format colorFormat);
+    static std::unique_ptr<GALResourceSet> CreateColorProbeResources(GALDevice& device, const GALPipelineState& pipeline, const GALBuffer& expected, const GALTexture& texture,
+                                                                     const GALSampler& sampler);
+
     /// Releases the original GPU fixture before Application creates another swapchain for the same window.
     static void RunGpuResourceChecks(Window& window);
     static void RunApplicationUIChecks(Window& window);

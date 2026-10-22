@@ -17,7 +17,7 @@ public:
     virtual ~GALUIRenderer() = default;
 
     /// Optional ImGui adapter provided by SnowyArkEditorUI, not the core Runtime library.
-    /// Requires a current context; device and context must outlive the renderer and its GPU use.
+    /// Requires a current context; device and context must outlive the renderer and its GPU use. Creation failures throw.
     [[nodiscard]] static std::unique_ptr<GALUIRenderer> Create(GALDevice& device, const GALSwapChain& swapChain);
 
     virtual void NewFrame() = 0;

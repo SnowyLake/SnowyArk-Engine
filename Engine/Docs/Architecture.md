@@ -1,183 +1,94 @@
-# SnowyArk 工程结构
+# SnowyArk 架构
 
 ## 目录
 
-- [目标](#目标)
-- [顶层目录](#顶层目录)
-- [构建与依赖配置](#构建与依赖配置)
-- [引擎模块](#引擎模块)
-- [日志](#日志)
-- [Runtime 与 Editor 职责](#runtime-与-editor-职责)
+- [当前范围](#当前范围)
+- [模块与构建边界](#模块与构建边界)
+- [应用与帧流程](#应用与帧流程)
+- [编辑器 UI](#编辑器-ui)
+- [日志与故障处理](#日志与故障处理)
 - [依赖规则](#依赖规则)
-- [生成目录](#生成目录)
-- [后续扩展](#后续扩展)
+- [目录与扩展](#目录与扩展)
 
-## 目标
+## 当前范围
 
-SnowyArk 用于实时渲染的学习和实验. 当前编辑器可以打开窗口, 加载 OBJ 并用顶点和索引缓冲绘制具有深度遮挡的纹理模型, 通过逐帧更新的 Uniform 矩阵完成透视和旋转. 本文说明代码应放在哪里, 以及各模块已经承担和后续实现时应承担的职责.
+当前实现是 Windows 单窗口渲染引擎和轻量编辑器入口. Vulkan 后端支持静态几何上传, Uniform 与采样纹理, 离屏颜色和深度附件, 显式资源依赖, 面剔除, straight-alpha 混合及深度比较. 示例从 OBJ 加载模型, 绘制到离屏目标后采样合成到 swapchain, 最后叠加 ImGui 面板.
 
-项目使用 CMake 和 C++20. 编译选项见 [CMake 维护](Building.md#cmake-维护), 命名和注释要求见 [代码约定](../../AGENTS.md#代码约定).
+GAL 已能支撑多 pass, 多对象和显式资源替换, 但当前 `RenderPipeline` 仍是固定模型示例. 对象模型, 场景, 材质系统和 RenderGraph 尚未实现. 第二阶段设计应以这些上层职责为边界, 不把场景对象, 文件解码或材质策略塞进 GAL. 后端支持范围与资源契约见 [GAL](GAL.md).
 
-## 顶层目录
+## 模块与构建边界
 
-```text
-SnowyArk-Engine/
-├─ Engine/
-│  ├─ Assets/
-│  │  ├─ Models/
-│  │  ├─ Textures/
-│  │  └─ Shaders/
-│  │     ├─ Include/
-│  │     └─ Passes/
-│  ├─ Source/
-│  │  ├─ Runtime/
-│  │  │  ├─ Application/
-│  │  │  ├─ Core/
-│  │  │  ├─ Platform/
-│  │  │  ├─ GAL/
-│  │  │  │  └─ Vulkan/
-│  │  │  ├─ Shader/
-│  │  │  ├─ Image/
-│  │  │  ├─ Mesh/
-│  │  │  ├─ RenderPipeline/
-│  │  │  └─ CMakeLists.txt
-│  │  ├─ Editor/
-│  │  │  ├─ UI/
-│  │  │  ├─ Main.cpp
-│  │  │  ├─ EditorApplication.h
-│  │  │  ├─ EditorApplication.cpp
-│  │  │  └─ CMakeLists.txt
-│  │  ├─ Tools/
-│  │  │  └─ ShaderCompiler/
-│  │  └─ ThirdParty/
-│  ├─ Tests/
-│  ├─ CMake/
-│  ├─ Docs/
-│  │  ├─ README.md
-│  │  ├─ Building.md
-│  │  ├─ Architecture.md
-│  │  └─ Decisions/
-│  │     ├─ FirstTriangle.md
-│  │     ├─ VertexBuffers.md
-│  │     ├─ UniformBuffers.md
-│  │     ├─ TextureImages.md
-│  │     ├─ DepthBuffering.md
-│  │     ├─ ModelLoading.md
-│  │     ├─ DrawingStates.md
-│  │     ├─ OffscreenRendering.md
-│  │     └─ InternalUI.md
-│  ├─ Scripts/
-│  ├─ CMakeLists.txt
-│  ├─ CMakePresets.json
-│  └─ vcpkg.json
-├─ Samples/
-│  └─ .gitkeep
-├─ README.md
-├─ AGENTS.md
-├─ LICENSE
-├─ .gitattributes
-└─ .gitignore
-```
+构建入口为 `Engine/CMakeLists.txt`, 仓库根目录没有统一 CMake 工程. 当前目标如下:
 
-`Engine/` 包含 Runtime, Editor, Tools 以及引擎所需的资产, 测试和开发配置. `Samples/` 用于独立示例工程, 当前只有 `.gitkeep`, 尚无示例代码或构建目标.
-
-`Engine/Assets/` 保存源资产, Shader 源文件目录为 `Engine/Assets/Shaders/`, 纹理目录为 `Engine/Assets/Textures/`, 模型与许可说明放在 `Engine/Assets/Models/`. 编辑器专用资产有实际需求后再增加目录. `Engine/Tests/` 保存测试, `Engine/Scripts/` 保存开发脚本, `Engine/Docs/` 保存构建说明, 架构和设计决策, 入口为 [文档目录](README.md).
-
-## 构建与依赖配置
-
-`Engine/CMakeLists.txt` 是引擎的独立构建入口, 负责项目声明, C++20 和 CTest 设置, 并组织以下 target:
-
-| Target | 源码位置 | 职责 |
-| --- | --- | --- |
-| `SnowyArk` | `Engine/Source/Runtime/` | 运行时静态库 |
-| `SnowyArkEditorUI` | `Engine/Source/Editor/UI/` 及后端的可选 UI 适配目录 | 编辑器 UI 静态库, 持有 ImGui 依赖 |
-| `SnowyArkEditor` | `Engine/Source/Editor/` | 编辑器入口 |
-| `SnowyArkShaderCompiler` | `Engine/Source/Tools/ShaderCompiler/` | 离线工具入口, 尚未实现编译功能 |
-| `SnowyArkTests` | `Engine/Tests/` | 测试入口, 由 `BUILD_TESTING` 控制是否生成 |
-
-`Engine/CMake/` 保存编译选项, 警告, MSVC / Ninja 头文件依赖适配和包依赖配置辅助文件. 编译命令和 Rider 设置见 [构建与运行](Building.md), 源文件收集, 平台选择和编译选项的传递规则见 [CMake 维护](Building.md#cmake-维护).
-
-`Engine/vcpkg.json` 保存包依赖清单, 包含运行库, Slang host 工具和 Develop 的 Vulkan validation layer, 版本固定与升级方式见 [环境准备](Building.md#环境准备). ImGui 使用清单固定的官方 port, 启用 GLFW 和 Vulkan bindings; 错误处理边界见 [内部 UI](Decisions/InternalUI.md#同步与资源生命周期). `Engine/Source/ThirdParty/` 保存随源码维护的第三方代码, 包管理器的安装产物不放在这里. Vulkan headers 使用 CMake `find_package(Vulkan)` 选定的版本, 搜索顺序优先于其他依赖目录中的副本; 新构建树通常使用 vcpkg 安装的 headers, 已有缓存也可选择本机 SDK. `slangc` 由 vcpkg 获取, Develop 的 validation layer 由项目部署和加载; 具体路径与配置见 [环境准备](Building.md#环境准备).
-
-Engine 和每个 `Samples/<Name>/` 分别维护 CMake 入口, Preset 和 `Build/` 目录, 依赖清单按实际需要添加. 各项目使用自己的 CMake 缓存, 仓库根目录不提供统一构建入口或 Preset.
-
-根目录的 `README.md` 介绍项目并提供文档入口, `AGENTS.md` 指导 AI 开发. `LICENSE` 和 `.gitignore` 分别管理整个仓库的许可证和忽略规则. `.gitattributes` 自动识别文本文件, 将其换行统一为 LF, 二进制文件不做换行转换.
-
-## 引擎模块
-
-运行时模块均位于 `Engine/Source/Runtime/`. 下表是各目录的职责约定.
-
-| 目录 | 职责 |
+| Target | 实现与职责 |
 | --- | --- |
-| `Core/` | 不依赖其他引擎模块的基础设施, 目前有日志, 可执行文件路径, 以及关闭时的 GPU 等待辅助 |
-| `Application/` | 运行时子系统的初始化, 每帧推进 (Tick), 关闭与资源释放. Tick 不等待窗口事件; BeginFrame 返回空指针时跳过渲染与扩展回调 |
-| `Platform/` | 通用窗口接口, 含非阻塞 `PumpEvents` 和可阻塞的 `WaitEvents`. `Windows/WindowsWindow.cpp` 直接实现 `Window.h` 中的 `Window`, 当前使用 GLFW, 没有独立的 `WindowsWindow` 类型 |
-| `GAL/` | Graphics Abstract Layer. 公共头是抽象基类 (`GALDevice`, `GALSwapChain`, `GALCommandBuffer`, `GALPipelineState`, `GALBuffer`, `GALTexture`, `GALSampler`, `GALResourceSet`), 由 `GALDevice::Create` 按 `GraphicsBackend` 创建; 管线描述声明资源布局, 颜色与深度格式, 剔除, 混合与深度比较; 命令缓冲通过附件描述与显式状态转换组织多个 pass |
-| `GAL/Vulkan/` | GAL 的 Vulkan 后端, 唯一允许出现 `vk::*` 的目录 |
-| `Shader/` | 运行时读取 SPIR-V. `ShaderLibrary::Load` 在文件缺失, 大小为 0, 不是 4 字节倍数, 或超出 `size_t` / `streamsize` 可表示范围时返回 false. 源文件是 Slang, 由 CMake 调用 `slangc` 编译 |
-| `Image/` | 从原生文件路径解码 RGBA8 像素, 不依赖 GAL 或 Vulkan. stb_image 只在该模块内部使用 |
-| `RenderPipeline/` | 上层帧级渲染管线. 加载 OBJ 并管理模型 GPU 几何, 共享的模型纹理与采样器, 以及每帧槽的 MVP 缓冲, 资源集合, 离屏颜色图和深度图, 只通过 GAL 虚接口录制模型与采样合成 pass; `RenderTransforms` 使用 GLM 构造并直接存储本 pass 的 Uniform 矩阵, 上传布局见 [Uniform 缓冲](Decisions/UniformBuffers.md#矩阵与画面) |
-| `Mesh/` | 使用 GLM 向量存储顶点属性的 CPU 网格数据与 OBJ 导入, 处理三角化结果, 顶点去重和 UV 转换; tinyobjloader 只在实现中使用, 不拥有 GPU 资源 |
+| `SnowyArk` | `Source/Runtime/` 运行时静态库 |
+| `SnowyArkEditorUI` | `Editor/UI/` 与平台, Vulkan 的可选 UI 适配, 独占 ImGui 依赖 |
+| `SnowyArkEditor` | `EditorApplication` 和程序入口, 组织窗口, 主循环与 UI |
+| `SnowyArkTests` | `Tests/`, 由 `BUILD_TESTING` 控制 |
 
-这些目录中的核心实现共同构建为 `SnowyArk` 静态库. `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/` 是可选编辑器适配实现, 与 `Editor/UI/` 一同编入 `SnowyArkEditorUI`, 不参与 Runtime 核心库构建. Vulkan 与平台类型仍留在各自后端目录, Runtime 核心不调用 ImGui. 具体边界见 [内部 UI](Decisions/InternalUI.md#模块与帧流程).
+Runtime 的职责划分:
 
-## 日志
+| 模块 | 职责 |
+| --- | --- |
+| `Core` | 日志, 可执行文件路径与不抛异常的关闭等待 |
+| `Platform` | 窗口, 事件和原生窗口信息; Windows 实现使用 GLFW |
+| `Application` | 运行时初始化, 帧推进和关闭, 提供同步扩展回调 |
+| `GAL` | 后端无关的资源与命令接口; `GAL/Vulkan` 实现 Vulkan 资源和同步 |
+| `RenderPipeline` | 示例模型资源, 每槽 Uniform/附件, 模型与合成 pass |
+| `Shader`, `Image`, `Mesh` | SPIR-V 加载, RGBA8 解码和 CPU 网格导入, 见 [资产约定](Assets.md) |
 
-运行时和编辑器通过 `<Runtime/Core/Log.h>` 中的 `SnowyArk::Log` 输出日志. `Info`, `Warning`, `Error` 和 `Write` 保持原有接口, 格式化重载使用 C++20 `std::format`, spdlog 负责同步输出. spdlog 也使用 `std::format`, 不再依赖 fmt; 配置方式见 [CMake 维护](Building.md#cmake-维护). spdlog 仅作为 Runtime 的私有依赖, 不在引擎公开头文件中暴露其类型.
+`GAL/Vulkan/UI/` 和 `Platform/Windows/UI/` 不编入 Runtime 核心库, 而与 `Editor/UI/` 一同编入 `SnowyArkEditorUI`. Shader 由 CMake 调用 vcpkg 提供的 `slangc` 构建; 当前没有独立离线编译器程序.
 
-日志器在第一次输出时创建, 使用支持多线程的控制台 sink. Info 写 stdout, Warning 和 Error 写 stderr, 每条日志立即刷新; Windows 同时写调试器输出. 支持颜色的终端显示彩色级别标签, 重定向后的格式为 `[info] message`, `[warning] message` 或 `[error] message`. 当前只输出到控制台和调试器, 不创建日志文件或后台线程.
+## 应用与帧流程
 
-`Log::Fatal` 先按 Error 输出, 再抛出包含原始消息的 `std::runtime_error`. Vulkan 回调保留异常隔离和直接 stderr 兜底; `CleanupWait::TryWait` 的关闭失败诊断仍直接写 stderr, 保证日志器创建或输出失败不会阻止清理.
+`EditorApplication` 持有外层主循环. 可绘制时处理窗口事件并调用 `Application::Tick`; framebuffer 为零时调用 `Window::WaitEvents`, 避免空转. Tick 本身不等待窗口事件, 但可能等待 GPU fence 或 swapchain acquire.
 
-## Runtime 与 Editor 职责
+成功帧按以下顺序执行:
 
-`EditorApplication` 已创建窗口并驱动主循环, `Runtime/Application` 已初始化图形设备并每帧提交离屏模型与屏幕合成 pass. 后续仍按以下职责分工:
+1. `BeginFrame` 等待当前帧槽并 acquire 图像; 无可用帧则跳过渲染及回调.
+2. 同步执行 `beforeRender`, Editor 在其中构建 UI 并设置模型角度.
+3. 更新当前槽 Uniform 和必要的附件尺寸, 将模型绘制到离屏颜色/深度附件.
+4. 将颜色图转换为采样状态, 在 swapchain 的 color-only pass 中合成, 末尾执行 `drawOverlay`.
+5. Store 颜色, 转换为 Present, `EndFrame` 提交并呈现.
 
-- `Engine/Source/Editor/Main.cpp` 作为可执行入口, 创建并启动 `EditorApplication`.
-- `EditorApplication` 掌握外层主循环, 调用 Runtime Application 的初始化, Tick 和关闭操作, 并组织编辑器 UI, 编辑命令及未来的编辑/播放状态. framebuffer 为零时, 主循环调用 `Window::WaitEvents` 等待事件, 不空转; 关闭或恢复窗口后 WaitEvents 返回. `Application::Tick` 不等待窗口事件, 零尺寸时直接返回且不消耗 resize 标记; 绘制仍可能等待 GPU fence 或取图.
-- `Runtime/Application` 只管理运行时子系统的生命周期和每帧推进, 不包含编辑器面板, 编辑命令或编辑器状态.
-- 通用窗口创建和平台事件能力由 `Runtime/Platform` 提供, 面板布局和编辑器视图选择由 Editor 决定.
-- 暂停游戏逻辑时, 编辑器界面和渲染视图仍应能够更新, 因此它们的更新不能始终绑定到游戏逻辑的 Tick.
+两个回调只在本次 Tick 内借用, 不保存. Runtime 无回调时也能独立绘制. 成功 acquire 后若录制或回调抛出异常, 必须结束运行并清理, 不可捕获后继续 Tick; 当前没有失败帧回滚机制. 帧槽和 swapchain 图像的有效期见 [帧与生命周期](GAL.md#帧与生命周期).
 
-Editor 已有窗口, 索引模型 pass 和 Dear ImGui 模型旋转面板. `EditorApplication` 持有 `EditorUI`, 负责 UI 初始化和关闭. Runtime 不持有 UI, `Application::Tick` 仅提供同步的 `beforeRender` 与 `drawOverlay` 扩展回调: 成功取图后执行前者, 最终无深度合成 pass 的末尾执行后者. Editor 用它们构建和绘制 UI, Runtime 也可以不传回调独立绘制. 生命周期和接口约定见 [内部 UI](Decisions/InternalUI.md). 播放模式, `IApplication` 和继承体系不在当前范围.
+正常和异常退出都按 UI, 运行时 GPU 资源, 设备, 窗口的依赖顺序关闭. 资源必须同时满足 CPU 所有权与 GPU 完成条件; C++ 析构顺序不能代替同步.
 
-GAL 用虚函数做后端分发, 等价于小型 RHI. `RenderPipeline` 和 `Application` 只依赖抽象基类. 现在 `GALDevice::Create` 只实现 `GraphicsBackend::Vulkan`. 以后加 D3D 或 OpenGL 时新增 `GAL/<Api>/` 目录和工厂分支, 不改 Pass 录制代码. 不使用 CRTP, 也不把 `GALDevice` typedef 成某个后端. 延迟命令编码和 RHI 线程不在当前范围.
+## 编辑器 UI
 
-录制对象命名为 `GALCommandBuffer`. fence, command pool, image view, descriptor pool 和资源上传留在 Vulkan 后端内部. 顶点缓冲的约定见 [顶点缓冲](Decisions/VertexBuffers.md), 资源布局, 帧槽与矩阵约定见 [Uniform 缓冲](Decisions/UniformBuffers.md), 纹理上传, 采样器与采样绑定见 [纹理图像](Decisions/TextureImages.md), 深度格式与测试状态见 [深度缓冲](Decisions/DepthBuffering.md), 附件描述, 资源依赖和每槽目标见 [离屏附件](Decisions/OffscreenRendering.md), 剔除, 混合, 深度比较和资源替换见 [绘制状态与资源替换](Decisions/DrawingStates.md).
+`EditorUI` 持有单个 ImGui context, 平台适配和 `GALUIRenderer`. 模型面板通过 `Application::SetModelRotationDegrees` 设置 Z 轴角度. 当前使用默认字体, 不保存布局或角度, 不支持 docking, 多 viewport 或对象检查器.
 
-`GALDevice::BeginFrame` 返回非拥有的 `GALCommandBuffer*`, 有效期到本次 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或 `Shutdown`. 取图失败, 窗口为零, 或 swapchain 仍待重建时返回空指针; 上层只在非空时调用 `Render` / `EndFrame`. acquire 区分 Success, Suboptimal, OutOfDate. Suboptimal 完成本帧并消费 acquire semaphore, 把重建留到本帧呈现之后. OutOfDate 和零尺寸跳过本帧, 不 reset fence, 也不使用无效 image index. 重建请求在零尺寸期间保留, 窗口恢复后再创建. 新的 image 和 image view 创建成功后再写入成员, 避免只清掉 view 的半成品. 创建会传入 `oldSwapchain`, 失败时旧 swapchain 也可能已退役 (retired), 所以抛出后不能再当可绘制 swapchain 用, 只留给随后的清理.
+`WindowUI` 在平台实现内安装并串联 GLFW 输入回调; `GALUIRenderer` 在 Vulkan 实现内调用官方 ImGui backend. 适配通过局部友元访问后端状态, 不向 Editor 暴露 GLFW/Vulkan 句柄. UI Render 位于最终无深度的 swapchain pass, 完成后使 GAL 绑定缓存失效; 后续 GAL draw 必须重新绑定管线, 资源和几何.
 
-关闭时, `Application::Shutdown` 和 `VulkanDevice::Shutdown` 为 `noexcept`. `waitIdle` 失败 (例如 DeviceLost) 时, `CleanupWait::TryWait` 向 stderr 写一条尽力而为的诊断, 然后仍按依赖顺序释放已创建对象, 析构不向外抛异常. `RenderPipeline::Shutdown` 在这次等待之后释放管线和缓冲, 设备此时仍然存活. `Application::Initialize` 若已持有 window, device 或 swapchain, 返回 false 且不改现有对象. 工厂返回空指针或其他失败会先 Shutdown; 构造过程中抛出时由析构走同一条路径.
+ImGui backend 的 `ImageCount` 对应引擎在途帧槽数, 不等于 swapchain 图像数. 每个成功提交的帧最多调用一次 UI Render, 帧槽 fence 保证其几何缓冲再次轮转前已完成使用. 窗口尺寸变化不要求重建 UI backend, 但颜色格式必须匹配且不得附加深度目标.
 
-当前 swapchain 只接受 `R8G8B8A8Srgb` 与 `SrgbNonlinear`. 选设备要求 Vulkan 1.4, 以及逻辑设备会启用的 `dynamicRendering` 和 `synchronization2`; 选设备和创建 swapchain 时都会检查表面格式. 不满足则给出明确错误, 不会回退到其他格式.
+字体首次使用或增加字形时, 官方 backend 可能分配纹理并等待图形队列; 几何缓冲首次使用或扩容时也会分配. 引擎不额外增加逐帧设备等待. `EditorUI::Shutdown` 在释放 backend 前等待 GPU, 然后恢复平台回调并销毁 context.
+
+## 日志与故障处理
+
+公开入口为 `Core/Log.h`. C++20 `std::format` 负责格式化, spdlog 作为私有依赖同步输出: Info 写 stdout, Warning/Error 写 stderr, 每条立即刷新; Windows 同时写调试器输出. 当前没有日志文件或后台日志线程.
+
+`Log::Fatal` 记录错误后抛出 `std::runtime_error`. 可恢复的跳帧, 重建和初始化拒绝按现有接口返回值处理; GPU 等异常向应用边界传播. 关闭路径使用 `CleanupWait::TryWait` 尽力记录等待失败, 继续释放资源, 不让异常逃出析构.
+
+GLFW/Vulkan 回调不允许异常越过 ABI 边界. ImGui 官方 Vulkan backend 的错误回调对正状态码记录后返回, 对负结果写 stderr 后 `abort`; 它不保证抛异常后的内部资源状态. 此路径不会执行常规析构, 与引擎自身的异常清理策略不同.
 
 ## 依赖规则
 
-- `Core` 不依赖其他 SnowyArk 模块.
-- `RenderPipeline` 使用 `GAL` 的通用接口及 `Shader`, `Image` 和 `Mesh` 模块, 不直接依赖 `GAL/Vulkan` 后端. `Mesh` 只负责 CPU 网格, 不依赖 GAL 或 RenderPipeline.
-- 产品代码中的 Vulkan 类型只允许出现在 `Engine/Source/Runtime/GAL/Vulkan/`. 后端回归探针隔离在 `Engine/Tests/GAL/Vulkan/`, 不向 GAL 公开测试用句柄或查询接口. `GALDevice.cpp` 是工厂, 可以 include 后端头文件以调用 `VulkanDevice::Create`, 但 `vk::*` 仍不应写进该文件.
-- 平台专用类型只允许出现在对应的平台实现目录; 测试的窗口操作隔离在 `Engine/Tests/Platform/Windows/`.
-- `ShaderCompiler` 是独立工具, 不链接完整的 `SnowyArk` 运行时库.
-- `Editor` 链接由 Runtime 构建的 `SnowyArk` 引擎库, `Runtime` 不依赖 `Editor`, `Tools` 或 `Samples`.
-- ImGui 由 `SnowyArkEditorUI` 私有链接, `SnowyArk` 核心库不链接它. `GALUIRenderer` 和 `WindowUI` 只是可选适配入口, 其实现随 EditorUI 编译; 通用 `GALDevice`, `GALCommandBuffer` 和 `Window` 不提供 ImGui 生命周期操作.
-- include 搜索根目录为 `Engine/Source/`, 运行时头文件使用 `<Runtime/...>` 路径, 编辑器和工具分别使用 `<Editor/...>` 和 `<Tools/...>`, 不使用父目录相对路径.
-- 引擎公开类型和自由函数位于命名空间 `SnowyArk`. 不按 Runtime / Editor 再拆嵌套命名空间. `main` 留在全局命名空间.
+- `Core` 不依赖其他引擎模块; `Image`, `Mesh` 只拥有 CPU 数据, 不依赖 GAL.
+- `RenderPipeline` 只通过 GAL 录制, 可使用 Shader/Image/Mesh, 不 include Vulkan 后端.
+- 产品 Vulkan 类型只出现在 `Runtime/GAL/Vulkan/`; `GALDevice.cpp` 仅在工厂边界引用后端类型. 测试原生探针隔离在 `Tests/GAL/Vulkan/`, 不为测试扩充公开 GAL.
+- 平台类型留在平台实现目录, 窗口测试留在 `Tests/Platform/Windows/`.
+- Editor 依赖 Runtime, Runtime 不依赖 Editor. ImGui 由 EditorUI 私有链接, Runtime 核心不链接它.
+- include 根为 `Engine/Source/`, 使用 `<Runtime/...>` 或 `<Editor/...>`; 引擎类型位于唯一命名空间 `SnowyArk`.
 
-## 生成目录
+GAL 保留虚接口和后端工厂, 为上层隔离 API 差异. 新后端应实现这些契约, 而非让 pass 判断后端或透传底层句柄. 当前只有 Vulkan 实现, 没有 RHI 线程或延迟命令编码.
 
-- `Engine/Build/` 保存引擎的 CMake 构建树和二进制产物. 未来示例的构建产物分别位于 `Samples/<Name>/Build/`, 不在仓库根目录共享构建树.
-- `Engine/Cache/` 计划保存引擎 Shader 和资产的可再生成派生数据.
-- `Engine/Saved/` 计划保存引擎与编辑器日志, GPU capture 和用户配置.
-- `Engine/Dist/` 保存未来的引擎可分发产物, 示例的分发产物归各自工程管理.
+## 目录与扩展
 
-`.gitignore` 排除 Engine 和各示例工程的构建目录, Cache, Saved 和 Dist, 同时过滤 CMake 生成文件, 本机 Preset, 编译中间文件, 依赖与工具缓存, 临时文件, 日志, IDE 配置和会话记录. 项目输出目录的规则限定在 `Engine/` 和 `Samples/<Name>/` 下, 不影响源码中的同名目录.
+`Engine/Assets/` 保存源资产及独立许可, `Tests/` 保存验证, `CMake/` 保存构建辅助, `Docs/` 保存维护文档. `Samples/` 当前没有示例工程; 有实际需求后再添加独立入口和构建树. 空目录不表示已有模块.
 
-上述生成内容均不应提交到版本库. `.obj` 也用于模型资产, `.lib`, `.dll` 等文件可能属于随源码维护的第三方依赖, `Makefile` 也可能是第三方源码的一部分, 因此不按这些文件名全局过滤; 它们在构建目录中的生成副本由目录规则排除. 新增其他输出位置时, 同步补充限定到对应路径的忽略规则.
+`Engine/Build/` 和未来 `Samples/<Name>/Build/` 保存各自构建产物. `Cache/`, `Saved/`, `Dist/` 预留给可再生成数据, 运行输出和分发包, 当前不构成资产系统. 忽略规则限定输出目录, 不全局忽略 `.obj` 等也可能表示源资产的扩展名.
 
-## 后续扩展
-
-后续计划随实际里程碑逐步加入 `Math`, `Material`, `RenderScene`, `RenderGraph`, `Asset`, `ECS`, `Scene` 和 `AssetCompiler`. 实现对应功能时再创建模块.
-
-需要脱离编辑器运行游戏时, 再增加薄的 Player 入口来驱动 Runtime Application. 当前没有 `Engine/Source/Player`.
-
-其他文档见 [文档目录](README.md).
+后续对象模型, 场景提取, 材质和渲染图应在明确数据流与所有权后落地. 当前同步上传, 独立资源分配和不可变资源集合适合少量资源; 达到实际批量需求时再扩展分配, 上传和回收机制, 见 [GAL 扩展边界](GAL.md#扩展边界).

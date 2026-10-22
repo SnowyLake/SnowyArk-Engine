@@ -35,11 +35,6 @@ bool EditorUI::Initialize(Window& window, GALDevice& device, const GALSwapChain&
         m_Window = &window;
         m_Device = &device;
         m_Renderer = GALUIRenderer::Create(device, swapChain);
-        if (m_Renderer == nullptr)
-        {
-            Shutdown();
-            return false;
-        }
     }
     catch (...)
     {

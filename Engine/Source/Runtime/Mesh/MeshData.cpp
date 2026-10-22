@@ -90,20 +90,17 @@ MeshData MeshData::LoadObj(const std::filesystem::path& path)
             {
                 Log::Fatal("OBJ positions and UVs must be finite: {}", path.string());
             }
-            const auto found = uniqueVertices.find(vertex);
-            if (found != uniqueVertices.end())
+            const auto [entry, inserted] = uniqueVertices.try_emplace(vertex, 0);
+            if (inserted)
             {
-                result.indices.push_back(found->second);
-                continue;
+                if (result.vertices.size() >= maxCount || result.vertices.size() >= result.vertices.max_size())
+                {
+                    Log::Fatal("OBJ vertex count exceeds supported storage: {}", path.string());
+                }
+                entry->second = static_cast<uint32_t>(result.vertices.size());
+                result.vertices.push_back(vertex);
             }
-            if (result.vertices.size() >= maxCount || result.vertices.size() >= result.vertices.max_size())
-            {
-                Log::Fatal("OBJ vertex count exceeds supported storage: {}", path.string());
-            }
-            const auto vertexIndex = static_cast<uint32_t>(result.vertices.size());
-            result.vertices.push_back(vertex);
-            uniqueVertices.emplace(vertex, vertexIndex);
-            result.indices.push_back(vertexIndex);
+            result.indices.push_back(entry->second);
         }
     }
     if (result.indices.empty())

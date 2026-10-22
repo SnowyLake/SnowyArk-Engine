@@ -31,7 +31,7 @@ public:
     /// Advances one runtime frame. Does not wait for window events.
     /// Skips rendering when the window is not drawable or BeginFrame returns null. May wait on an in-flight GPU fence or block in acquire.
     /// Both hooks run synchronously only after successful acquisition and are not retained.
-    /// drawOverlay runs last inside the model's color/depth pass; its command buffer must not escape this call.
+    /// drawOverlay runs last inside the final color-only swapchain pass; its command buffer must not escape this call.
     /// A hook exception requires Shutdown before another Tick, because the acquired frame will not be submitted.
     void Tick(const std::function<void()>& beforeRender = {}, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
 

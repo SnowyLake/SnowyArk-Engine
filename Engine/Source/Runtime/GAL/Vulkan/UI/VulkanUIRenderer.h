@@ -9,7 +9,7 @@ namespace SnowyArk
 class VulkanUIRenderer final : public GALUIRenderer
 {
 public:
-    VulkanUIRenderer(vk::Instance instance, vk::PhysicalDevice physicalDevice, vk::Device device, uint32_t queueFamily, vk::Queue queue, Format colorFormat, Format depthFormat, uint32_t frameCount);
+    VulkanUIRenderer(vk::Instance instance, vk::PhysicalDevice physicalDevice, vk::Device device, uint32_t queueFamily, vk::Queue queue, Format colorFormat, uint32_t frameCount);
     ~VulkanUIRenderer() noexcept override;
 
     void NewFrame() override;
@@ -21,6 +21,5 @@ private:
 
     vk::Device m_Device;
     Format m_ColorFormat;
-    Format m_DepthFormat;
 };
 }

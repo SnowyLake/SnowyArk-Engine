@@ -81,8 +81,7 @@ void TestRunner::RunDrawingStateChecks(GALDevice& device, GALSwapChain& swapChai
     desc.colorFormat = swapChain.GetColorFormat();
     addState(*linear);
 
-    constexpr ResourceBinding probeLayout[] { { .binding = 0, .type = ResourceType::UniformBuffer, .stages = ShaderStages::Fragment }, sampled };
-    auto probe = device.CreateGraphicsPipeline({ .shaderSpirv = shaders.GetSpirv("Passes/ColorProbe.spv"), .colorFormat = swapChain.GetColorFormat(), .resourceBindings = probeLayout });
+    auto probe = CreateColorProbePipeline(device, shaders, swapChain.GetColorFormat());
     constexpr Color background { 0.2f, 0.4f, 0.6f, 0.3f };
     constexpr float alpha = 128.0f / 255.0f;
     constexpr Color decoded[] { { 64.0f / 255.0f, 128.0f / 255.0f, 192.0f / 255.0f, alpha }, { 0.05126946f, 0.2158605f, 0.5271151f, alpha } };
@@ -97,9 +96,7 @@ void TestRunner::RunDrawingStateChecks(GALDevice& device, GALSwapChain& swapChai
                          alpha + background.a * (1 - alpha) };
         }
         uniforms[index] = device.CreateBuffer({ .usage = BufferUsage::Uniform, .initialData = std::as_bytes(std::span { &expected, 1 }), .size = sizeof(Color) });
-        const UniformBufferBinding uniform { .buffer = uniforms[index].get(), .size = sizeof(Color) };
-        const SampledTextureBinding binding { .binding = 1, .texture = target.get(), .sampler = sampler.get() };
-        probes[index] = device.CreateResourceSet(*probe, std::span { &uniform, 1 }, std::span { &binding, 1 });
+        probes[index] = CreateColorProbeResources(device, *probe, *uniforms[index], *target, *sampler);
     }
     const auto nativeDevice = dynamic_cast<const VulkanTexture&>(*target).GetDevice();
     constexpr uint32_t queryCount = 4 + 6 + 8 * 3;

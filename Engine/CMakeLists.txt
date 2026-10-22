@@ -20,11 +20,11 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/ProjectOptions.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/Warnings.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/Dependencies.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/Shaders.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/Assets.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/VulkanValidation.cmake")
 
 add_subdirectory(Source/Runtime)
 add_subdirectory(Source/Editor)
-add_subdirectory(Source/Tools/ShaderCompiler)
 
 if(BUILD_TESTING)
     add_subdirectory(Tests)

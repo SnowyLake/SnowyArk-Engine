@@ -1,0 +1,21 @@
+function(snowyark_deploy_sample_assets target)
+    add_custom_target(${target}Assets
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/Shaders/Passes"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_PROPERTY:SnowyArkTriangleShader,SNOWYARK_SHADER_OUTPUT>"
+            "$<TARGET_PROPERTY:SnowyArkCompositeShader,SNOWYARK_SHADER_OUTPUT>"
+            "$<TARGET_FILE_DIR:${target}>/Shaders/Passes"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/Textures"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PROJECT_SOURCE_DIR}/Assets/Textures/VikingRoom.png"
+            "$<TARGET_FILE_DIR:${target}>/Textures/VikingRoom.png"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/Models"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.obj"
+            "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.LICENSE.txt"
+            "$<TARGET_FILE_DIR:${target}>/Models"
+        DEPENDS SnowyArkCompositeShader SnowyArkTriangleShader
+        COMMENT "Deploying sample assets for ${target}"
+    )
+    add_dependencies(${target} ${target}Assets)
+endfunction()

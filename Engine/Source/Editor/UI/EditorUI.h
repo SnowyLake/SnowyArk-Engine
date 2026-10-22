@@ -27,7 +27,7 @@ public:
     void EndFrame();
     void DrawModelPanel(float& rotationDegrees);
 
-    /// Borrowed until Shutdown; draw once at the end of the current frame's model pass.
+    /// Borrowed until Shutdown; draw once at the end of the final color-only swapchain pass.
     GALUIRenderer* GetRenderer() const;
 
     /// Waits for GPU use before releasing UI resources; window and device must still be alive.

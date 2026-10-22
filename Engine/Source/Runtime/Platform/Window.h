@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 namespace SnowyArk
@@ -71,7 +70,6 @@ private:
     void* m_GlfwWindow = nullptr;
     WindowNativeHandle m_NativeHandle {};
     std::vector<const char*> m_InstanceExtensions;
-    std::string m_Title;
     uint32_t m_Width = 0;
     uint32_t m_Height = 0;
     bool m_Resized = false;

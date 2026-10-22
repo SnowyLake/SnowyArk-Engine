@@ -11,12 +11,7 @@ namespace SnowyArk
 int EditorApplication::Run()
 {
     Window window;
-    WindowDesc desc;
-    desc.title = "SnowyArk";
-    desc.width = 1280;
-    desc.height = 720;
-    desc.resizable = true;
-    if (!window.Create(desc))
+    if (!window.Create({}))
     {
         return 1;
     }

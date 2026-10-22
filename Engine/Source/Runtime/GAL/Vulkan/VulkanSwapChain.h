@@ -33,9 +33,6 @@ public:
     /// Returns the image view for `index`. Valid until RecreateIfNeeded replaces the swapchain; `index` must be less than GetImageCount().
     vk::ImageView GetImageView(uint32_t index) const;
 
-    /// Returns the Vulkan color format.
-    vk::Format GetVkFormat() const;
-
     /// Returns the Vulkan extent.
     vk::Extent2D GetVkExtent() const;
 

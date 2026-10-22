@@ -63,11 +63,6 @@ vk::ImageView VulkanSwapChain::GetImageView(const uint32_t index) const
     return *m_ImageViews[index];
 }
 
-vk::Format VulkanSwapChain::GetVkFormat() const
-{
-    return m_Format;
-}
-
 vk::Extent2D VulkanSwapChain::GetVkExtent() const
 {
     return m_Extent;
