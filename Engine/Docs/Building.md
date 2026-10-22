@@ -11,7 +11,7 @@
 
 ## 环境准备
 
-构建需要 CMake 3.24 或更高版本, Ninja 和支持 C++20 的编译器. Windows 开发使用 MSVC x64 工具链. 在命令行构建前, 打开已初始化编译器环境的 MSVC x64 开发者终端. 两套 Preset 都指定 `cl` 编译器, target 和 host triplet 均为 `x64-windows`.
+构建需要 CMake 3.24 或更高版本, Ninja 和支持 C++20 的编译器. Windows 开发使用 MSVC x64 工具链, 并要求安装英文编译器资源. 在 Visual Studio Installer 的 Language packs 中添加 English, 确认当前 `cl.exe` 所在目录下存在 `1033/clui.dll`; 缺少资源时配置会明确报错. 在命令行构建前, 打开已初始化编译器环境的 MSVC x64 开发者终端. 两套 Preset 都指定 `cl` 编译器, target 和 host triplet 均为 `x64-windows`.
 
 另外需要:
 
@@ -43,6 +43,14 @@ cmake --build Build/Release
 ctest --preset Release
 ```
 
+MSVC + Ninja 使用 CMake 原生 `/showIncludes` 依赖记录. 构建入口在 `project()` 前设置 `VSLANG=1033`, 让 CMake 探测英文前缀; `CMake/MsvcDependencies.cmake` 检查英文资源及探测结果, 并通过内建的 `cmake -E env VSLANG=1033` launcher 固定编译语言. 直接调用 Ninja 时也采用英文诊断, 不需要调用者设置语言变量. 依赖路径保留编译器报告的大小写, 不生成或解析 `/sourceDependencies` JSON.
+
+从旧 JSON launcher 或中文前缀缓存迁移时, 分别运行 `cmake --fresh --preset Develop` 和 `cmake --fresh --preset Release`, 再构建两套配置. `--fresh` 会清除旧 CMake 缓存; 自定义选项需要重新传入, 例如 `-DSNOWYARK_GPU_TESTS=ON`. 编译命令变化会自动重编对象, 更新 `.ninja_deps`. 若手工搬运或恢复了旧对象与依赖记录, 使用 `cmake --build Build/Develop --clean-first` 重建, Release 同理. 可用 `ninja -C Build/Develop -t deps` 查看保存的头文件依赖; 包含项目头文件的对象不应显示 `#deps 0`.
+
+当前项目使用 ASCII 源码路径, 已验证在 CP936 与 CP65001 之间切换配置和构建时的增量行为. 英文前缀不改变非 ASCII 路径的输出编码: 本机 Ninja 1.13.2 使用 UTF-8, MSVC 在 CP936 下报告中文路径会导致错误依赖记录和重复编译. 使用中文文件名或目录时, 配置和构建都必须在 CP65001 下运行, 可在开发者终端先执行 `chcp 65001`; 这不修改系统代码页. 源码的 `/utf-8` 选项不能替代这一步. Rider 中的非 ASCII 路径构建也需要相应的 UTF-8 进程环境, 当前推荐保持工程路径为 ASCII.
+
+在 MSVC 开发者终端中执行 `powershell -NoProfile -File Tests/Build/MsvcDependencies.ps1`, 可运行独立的依赖回归. 探针写入 `Build/DependencyProbeNative/`, 覆盖 Debug / Release, 普通参数 / response file, CP936 / CP65001 交叉配置与构建, 空格路径, 普通头文件和混合大小写生成头文件的首次增量更新, 无关对象保持不变, 编译失败恢复及后续无改动构建. 中文头文件在 CP65001 下另行验证. 探针故意将调用者的 `VSLANG` 设为中文, 验证编译 launcher 的环境设置, 退出时恢复原语言与控制台输出编码.
+
 启动目标为 `SnowyArkEditor`, 会打开窗口并绘制透视纹理模型. 左上角的 `Model` 面板显示 `Z rotation` 滑块, 范围 0 到 360 度, 模型保持所选角度; 操作和接入说明见 [内部 UI](Decisions/InternalUI.md). 可执行文件旁边需要 `Shaders/Passes/Triangle.spv`, `Models/VikingRoom.obj` 和 `Textures/VikingRoom.png`; 模型目录同时部署 `VikingRoom.LICENSE.txt`. CMake 调用 `slangc` 生成 Shader, Editor 和 Tests 的资产目标每次构建用 `copy_if_different` 更新程序旁的文件, 资产变更不要求重新链接程序. Tests 还部署用于 texture-only 布局回归的 `Shaders/Passes/TextureProbe.spv` 和图像测试的 `Textures/Checker.png`. 其他构建目标的状态见 [当前状态](../../README.md#当前状态).
 
 `BUILD_TESTING` 控制是否生成 `SnowyArkTests`. test preset 在未发现测试时会报错. 默认测试检查 `AcquiredFrameAction::Decide` 的 Success / Suboptimal / 连续 OutOfDate, `CleanupWait::TryWait` 在成功, `std::exception` 和非 `std::exception` 时不向外抛出, `Window::Create` 拒绝宽或高为 0 以及大于 `INT_MAX` 的初始尺寸 (这些路径不调用 `glfwInit`), 以及 `ShaderLibrary::Load` 在独占探测子目录中拒绝缺失 / 空 / 非 4 字节倍数文件, 并检查同路径再次 Load 会替换内容.
@@ -70,8 +78,6 @@ Uniform 用例检查分配大小, 初始数据与写入边界, 布局重复编�
 UI GPU 回归检查 ImGui 初始化, 重复初始化拒绝, 面板几何生成, 空 UI 帧, 环形缓冲复用, 零尺寸跳帧, 窗口缩放和关闭后重新初始化. UI 绘制在模型的深度 pass 中完成, 检查 pass 外误用拒绝和 pass 内 GAL 绑定失效. Application 回归还检查无 UI 的独立绘制, Editor 接入与两种扩展回调的时序, 跳帧时不执行回调, 以及回调抛出后的 UI / Runtime 关闭顺序. 具体边界见 [内部 UI](Decisions/InternalUI.md#验证).
 
 这些测试未注入上传 fence 等待失败或设备丢失, 不覆盖 Application 故障清理, 用户实际最小化窗口的交互路径, 不支持各向异性或其他所需特性的 GPU, 以及低于 Vulkan 1.4 的 loader. GPU 测试执行采样并检查提交行为和 validation, 不读回比较纹理内容或画面像素; 画面和窗口交互仍需启动编辑器另行验证.
-
-复用旧 Ninja 构建树时, 若头文件修改后相关调用方没有重新编译, 先用 `ninja -C Build/Develop -t deps` 检查依赖记录. 旧对象若没有头文件依赖, 运行 `cmake --build Build/Develop --clean-first`, Release 同理, 再运行测试; 新编译的对象应包含相应头文件依赖. 仅重新链接不能修复旧对象的类型布局.
 
 `SnowyArkLogTests` 在独立进程中捕获 stdout 和 stderr, 检查 spdlog 的级别与输出分流, 普通消息中的花括号, 格式化参数, 以及 Fatal 的日志与异常内容. 日志接口与输出约定见 [日志](Architecture.md#日志).
 

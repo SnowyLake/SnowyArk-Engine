@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
 
+if(WIN32 AND CMAKE_GENERATOR MATCHES "^Ninja")
+    # Compiler identification does not use CMAKE_CXX_COMPILER_LAUNCHER.
+    set(ENV{VSLANG} 1033)
+endif()
+
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     list(APPEND VCPKG_MANIFEST_FEATURES validation)
 endif()
@@ -10,6 +15,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/MsvcDependencies.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/ProjectOptions.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/Warnings.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/Dependencies.cmake")

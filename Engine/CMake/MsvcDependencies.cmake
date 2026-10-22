@@ -1,0 +1,11 @@
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_GENERATOR MATCHES "^Ninja")
+    get_filename_component(compilerDirectory "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    if(NOT EXISTS "${compilerDirectory}/1033/clui.dll")
+        message(FATAL_ERROR "MSVC + Ninja requires English compiler resources. Add the English language pack in Visual Studio Installer (missing ${compilerDirectory}/1033/clui.dll).")
+    endif()
+    if(NOT CMAKE_CXX_CL_SHOWINCLUDES_PREFIX MATCHES "^Note: including file:")
+        message(FATAL_ERROR "MSVC /showIncludes must use English diagnostics. Configure with VSLANG=1033 before project(), and use cmake --fresh to discard a previously localized compiler probe.")
+    endif()
+    # Keep direct Ninja builds independent of the caller's diagnostic language.
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${CMAKE_COMMAND};-E;env;VSLANG=1033")
+endif()
