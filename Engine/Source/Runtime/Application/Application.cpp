@@ -45,7 +45,7 @@ bool Application::Initialize(Window& window)
         Shutdown();
         return false;
     }
-    if (!m_ShaderLibrary.Load("Passes/Triangle.spv"))
+    if (!m_ShaderLibrary.Load("Passes/Triangle.spv") || !m_ShaderLibrary.Load("Passes/Composite.spv"))
     {
         Shutdown();
         return false;

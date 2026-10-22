@@ -6,6 +6,8 @@
 namespace SnowyArk
 {
 class VulkanPipelineState;
+class VulkanResourceSet;
+class VulkanTexture;
 
 class VulkanCommandBuffer final : public GALCommandBuffer
 {
@@ -14,7 +16,7 @@ public:
     VulkanCommandBuffer(vk::CommandBuffer commandBuffer, vk::Device device, uint32_t maxVertexBindings, uint32_t frameIndex);
 
     /// Starts a fresh frame recording target and clears tracked pipeline, resource and index binding state.
-    void BindTarget(vk::Image image, vk::ImageView imageView, vk::Extent2D extent);
+    void BindTarget(vk::Image image, vk::ImageView imageView, vk::Extent2D extent, Format colorFormat);
 
     /// Returns the wrapped Vulkan command buffer.
     vk::CommandBuffer GetHandle() const;
@@ -23,7 +25,8 @@ public:
 
     void TransitionToColorTarget() override;
     void TransitionToPresent() override;
-    void BeginRendering(const Color& clearColor, const GALTexture* depth = nullptr) override;
+    void TransitionTexture(GALTexture& texture, TextureState state) override;
+    void BeginRendering(const RenderingDesc& desc) override;
     void EndRendering() override;
     void SetPipeline(const GALPipelineState& pipelineState) override;
     void SetResourceSet(const GALResourceSet& resources) override;
@@ -40,13 +43,32 @@ private:
     /// Rejects drawing without the current pipeline's required resource set.
     void ValidateResources() const;
 
+    struct ImageAccess
+    {
+        vk::ImageLayout layout;
+        vk::PipelineStageFlags2 stages;
+        vk::AccessFlags2 access;
+    };
+    static ImageAccess GetImageAccess(TextureState state);
+    void TransitionImage(vk::Image image, bool depth, TextureState before, TextureState after);
+    static vk::AttachmentLoadOp ToLoadOp(AttachmentLoadOp op);
+    static vk::AttachmentStoreOp ToStoreOp(AttachmentStoreOp op);
+
     vk::Device m_Device;
     uint32_t m_MaxVertexBindings;
     uint32_t m_FrameIndex;
     const VulkanPipelineState* m_Pipeline = nullptr;
-    bool m_ResourcesBound = false;
+    const VulkanResourceSet* m_Resources = nullptr;
     bool m_Rendering = false;
+    Format m_TargetFormat = Format::Unknown;
+    Format m_ColorFormat = Format::Unknown;
     Format m_DepthFormat = Format::Unknown;
+    TextureState m_TargetState = TextureState::Undefined;
+    bool m_TargetStored = false;
+    const VulkanTexture* m_ColorAttachment = nullptr;
+    const VulkanTexture* m_DepthAttachment = nullptr;
+    bool m_StoreColor = false;
+    bool m_StoreDepth = false;
     uint64_t m_BoundIndexCount = 0;
     vk::CommandBuffer m_CommandBuffer {};
     vk::Image m_Image {};

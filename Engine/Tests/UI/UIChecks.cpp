@@ -9,6 +9,7 @@
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
+#include <Runtime/GAL/GALTexture.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/RenderPipeline/RenderPipeline.h>
 
@@ -16,6 +17,7 @@ namespace SnowyArk
 {
 void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& swapChain, RenderPipeline& renderPipeline)
 {
+    auto linearTarget = device.CreateTexture({ .extent = { 1, 1 }, .format = Format::R8G8B8A8Unorm, .usage = TextureUsage::ColorAttachment });
     EditorUI ui;
     const bool initialized = ui.Initialize(window, device, swapChain);
     Require(initialized, "ImGui initializes its context and GLFW/Vulkan backends");
@@ -45,6 +47,13 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
             Require(ImGui::GetDrawData()->TotalVtxCount > 0, "Model panel produces UI geometry");
         }
         RequireThrows([&] { ui.GetRenderer()->Render(*commands); }, "ImGui rejects drawing outside an active rendering pass");
+        if (rendered == 0)
+        {
+            commands->TransitionTexture(*linearTarget, TextureState::ColorAttachment);
+            commands->BeginRendering({ .color = { .texture = linearTarget.get() } });
+            RequireThrows([&] { ui.GetRenderer()->Render(*commands); }, "ImGui rejects a color attachment that differs from its pipeline format");
+            commands->EndRendering();
+        }
         renderPipeline.Render(device, *commands, swapChain, rotationDegrees,
                               [&](GALCommandBuffer& overlayCommands)
                               {

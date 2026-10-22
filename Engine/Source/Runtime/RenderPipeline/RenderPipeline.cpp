@@ -27,7 +27,8 @@ RenderPipeline::~RenderPipeline()
 
 bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain)
 {
-    if (m_Pipeline != nullptr || m_VertexBuffer != nullptr || m_IndexBuffer != nullptr || m_Texture != nullptr || m_Sampler != nullptr || !m_Frames.empty())
+    if (m_Pipeline != nullptr || m_CompositionPipeline != nullptr || m_CompositionSampler != nullptr || m_VertexBuffer != nullptr || m_IndexBuffer != nullptr || m_Texture != nullptr ||
+        m_Sampler != nullptr || !m_Frames.empty())
     {
         return false;
     }
@@ -74,6 +75,11 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
         return false;
     }
 
+    constexpr ResourceBinding compositionLayout { .binding = 1, .type = ResourceType::SampledTexture, .stages = ShaderStages::Fragment };
+    auto compositionPipeline =
+        device.CreateGraphicsPipeline({ .shaderSpirv = shaders.GetSpirv("Passes/Composite.spv"), .colorFormat = swapChain.GetColorFormat(), .resourceBindings = std::span { &compositionLayout, 1 } });
+    auto compositionSampler = device.CreateSampler({ .addressU = SamplerAddressMode::ClampToEdge, .addressV = SamplerAddressMode::ClampToEdge });
+
     std::vector<FrameResources> frames;
     frames.reserve(device.GetFrameCount());
     for (uint32_t index = 0; index < device.GetFrameCount(); ++index)
@@ -90,8 +96,9 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
         {
             return false;
         }
-        auto depth = device.CreateTexture({ .extent = swapChain.GetExtent(), .format = desc.depth.format, .usage = TextureUsage::DepthAttachment });
-        frames.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources), .depth = std::move(depth) });
+        FrameResources frame { .uniforms = std::move(uniforms), .resources = std::move(resources) };
+        UpdateFrameTargets(device, frame, swapChain.GetExtent(), *compositionPipeline, *compositionSampler);
+        frames.push_back(std::move(frame));
     }
 
     m_VertexBuffer = std::move(vertexBuffer);
@@ -100,6 +107,8 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     m_Texture = std::move(texture);
     m_Sampler = std::move(sampler);
     m_Pipeline = std::move(pipeline);
+    m_CompositionPipeline = std::move(compositionPipeline);
+    m_CompositionSampler = std::move(compositionSampler);
     m_Frames = std::move(frames);
     Log::Info("Loaded textured OBJ: {} unique vertices, {} UInt32 indices, sampler anisotropy {}.", mesh.vertices.size(), m_IndexCount, m_Sampler->GetDesc().maxAnisotropy);
     return true;
@@ -110,18 +119,15 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     const Extent2D extent = swapChain.GetExtent();
     const auto transforms = RenderTransforms::Create(rotationDegrees, extent);
     auto& frame = m_Frames.at(commandBuffer.GetFrameIndex());
-    if (frame.depth->GetExtent().width != extent.width || frame.depth->GetExtent().height != extent.height)
-    {
-        // BeginFrame has waited for this slot, so replacing its depth image cannot invalidate pending GPU work.
-        frame.depth = device.CreateTexture({ .extent = extent, .format = frame.depth->GetFormat(), .usage = TextureUsage::DepthAttachment });
-    }
+    UpdateFrameTargets(device, frame, extent, *m_CompositionPipeline, *m_CompositionSampler);
     frame.uniforms->Write(std::as_bytes(std::span { &transforms, 1 }));
     const Viewport viewport { .x = 0.0f, .y = static_cast<float>(extent.height), .width = static_cast<float>(extent.width), .height = -static_cast<float>(extent.height) };
     const Rect2D scissor { .x = 0, .y = 0, .width = extent.width, .height = extent.height };
     constexpr Color clearColor { .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1.0f };
 
-    commandBuffer.TransitionToColorTarget();
-    commandBuffer.BeginRendering(clearColor, frame.depth.get());
+    commandBuffer.TransitionTexture(*frame.color, TextureState::ColorAttachment);
+    commandBuffer.TransitionTexture(*frame.depth, TextureState::DepthAttachment);
+    commandBuffer.BeginRendering({ .color = { .texture = frame.color.get(), .clearValue = clearColor }, .depth = { .texture = frame.depth.get() } });
     commandBuffer.SetPipeline(*m_Pipeline);
     commandBuffer.SetResourceSet(*frame.resources);
     commandBuffer.SetVertexBuffer(*m_VertexBuffer);
@@ -129,6 +135,16 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     commandBuffer.SetViewport(viewport);
     commandBuffer.SetScissor(scissor);
     commandBuffer.DrawIndexed(m_IndexCount, 1);
+    commandBuffer.EndRendering();
+
+    commandBuffer.TransitionTexture(*frame.color, TextureState::ShaderRead);
+    commandBuffer.TransitionToColorTarget();
+    commandBuffer.BeginRendering({});
+    commandBuffer.SetPipeline(*m_CompositionPipeline);
+    commandBuffer.SetResourceSet(*frame.composition);
+    commandBuffer.SetViewport({ .width = static_cast<float>(extent.width), .height = static_cast<float>(extent.height) });
+    commandBuffer.SetScissor(scissor);
+    commandBuffer.Draw(3, 1);
     if (drawOverlay)
     {
         drawOverlay(commandBuffer);
@@ -137,10 +153,29 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     commandBuffer.TransitionToPresent();
 }
 
+void RenderPipeline::UpdateFrameTargets(GALDevice& device, FrameResources& frame, const Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler)
+{
+    if (frame.color != nullptr && frame.color->GetExtent().width == extent.width && frame.color->GetExtent().height == extent.height)
+    {
+        return;
+    }
+    auto color = device.CreateTexture({ .extent = extent, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
+    auto depth = device.CreateTexture({ .extent = extent, .format = device.GetDepthFormat(), .usage = TextureUsage::DepthAttachment });
+    const SampledTextureBinding binding { .binding = 1, .texture = color.get(), .sampler = &sampler };
+    auto composition = device.CreateResourceSet(compositionPipeline, {}, std::span { &binding, 1 });
+    // This slot has completed; release its old descriptor set before replacing the texture it borrows.
+    frame.composition.reset();
+    frame.color = std::move(color);
+    frame.depth = std::move(depth);
+    frame.composition = std::move(composition);
+}
+
 void RenderPipeline::Shutdown()
 {
     m_Frames.clear();
     m_Pipeline.reset();
+    m_CompositionPipeline.reset();
+    m_CompositionSampler.reset();
     m_VertexBuffer.reset();
     m_IndexBuffer.reset();
     m_IndexCount = 0;

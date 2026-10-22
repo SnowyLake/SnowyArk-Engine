@@ -1,5 +1,7 @@
 #include <Runtime/GAL/Vulkan/VulkanCommandBuffer.h>
 
+#include <cmath>
+
 #include <Runtime/Core/Log.h>
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanPipelineState.h>
@@ -14,14 +16,20 @@ VulkanCommandBuffer::VulkanCommandBuffer(const vk::CommandBuffer commandBuffer, 
 {
 }
 
-void VulkanCommandBuffer::BindTarget(const vk::Image image, const vk::ImageView imageView, const vk::Extent2D extent)
+void VulkanCommandBuffer::BindTarget(const vk::Image image, const vk::ImageView imageView, const vk::Extent2D extent, const Format colorFormat)
 {
     m_Image = image;
     m_ImageView = imageView;
     m_Extent = extent;
+    m_TargetFormat = colorFormat;
+    m_ColorFormat = Format::Unknown;
+    m_TargetState = TextureState::Undefined;
+    m_TargetStored = false;
+    m_ColorAttachment = nullptr;
+    m_DepthAttachment = nullptr;
     m_BoundIndexCount = 0;
     m_Pipeline = nullptr;
-    m_ResourcesBound = false;
+    m_Resources = nullptr;
     m_Rendering = false;
     m_DepthFormat = Format::Unknown;
 }
@@ -36,111 +44,182 @@ vk::CommandBuffer VulkanCommandBuffer::GetHandle() const
     return m_CommandBuffer;
 }
 
-void VulkanCommandBuffer::TransitionToColorTarget()
+VulkanCommandBuffer::ImageAccess VulkanCommandBuffer::GetImageAccess(const TextureState state)
 {
+    switch (state)
+    {
+    case TextureState::Undefined:
+        return { vk::ImageLayout::eUndefined, vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone };
+    case TextureState::ColorAttachment:
+        return { vk::ImageLayout::eColorAttachmentOptimal, vk::PipelineStageFlagBits2::eColorAttachmentOutput, vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite };
+    case TextureState::DepthAttachment:
+        return { vk::ImageLayout::eDepthStencilAttachmentOptimal, vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+                 vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite };
+    case TextureState::ShaderRead:
+        return { vk::ImageLayout::eShaderReadOnlyOptimal, vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead };
+    case TextureState::Present:
+        return { vk::ImageLayout::ePresentSrcKHR, vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone };
+    }
+    Log::Fatal("Unsupported texture state.");
+}
+
+void VulkanCommandBuffer::TransitionImage(const vk::Image image, const bool depth, const TextureState before, const TextureState after)
+{
+    if (m_Rendering)
+    {
+        Log::Fatal("Image transitions must be recorded outside rendering passes.");
+    }
+    auto source = GetImageAccess(before);
+    if (image == m_Image && before == TextureState::Undefined)
+    {
+        // Chain the acquired image's first layout transition after the semaphore wait at ColorAttachmentOutput.
+        source.stages = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+    }
+    const auto destination = GetImageAccess(after);
     const vk::ImageMemoryBarrier2 barrier {
-        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
-        .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
-        .oldLayout = vk::ImageLayout::eUndefined,
-        .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .srcStageMask = source.stages,
+        .srcAccessMask = source.access,
+        .dstStageMask = destination.stages,
+        .dstAccessMask = destination.access,
+        .oldLayout = source.layout,
+        .newLayout = destination.layout,
         .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
         .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .image = m_Image,
-        .subresourceRange = {
-            .aspectMask = vk::ImageAspectFlagBits::eColor,
-            .baseMipLevel = 0,
-            .levelCount = 1,
-            .baseArrayLayer = 0,
-            .layerCount = 1,
-        },
+        .image = image,
+        .subresourceRange = { .aspectMask = depth ? vk::ImageAspectFlagBits::eDepth : vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1 },
     };
-    const vk::DependencyInfo dependency { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier };
-    m_CommandBuffer.pipelineBarrier2(dependency);
+    // Identical layouts still need a dependency when the preceding pass wrote the attachment.
+    m_CommandBuffer.pipelineBarrier2(vk::DependencyInfo { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier });
+}
+
+void VulkanCommandBuffer::TransitionToColorTarget()
+{
+    TransitionImage(m_Image, false, m_TargetState, TextureState::ColorAttachment);
+    m_TargetState = TextureState::ColorAttachment;
 }
 
 void VulkanCommandBuffer::TransitionToPresent()
 {
-    const vk::ImageMemoryBarrier2 barrier {
-        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
-        .dstStageMask = vk::PipelineStageFlagBits2::eBottomOfPipe,
-        .dstAccessMask = vk::AccessFlagBits2::eNone,
-        .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
-        .newLayout = vk::ImageLayout::ePresentSrcKHR,
-        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .image = m_Image,
-        .subresourceRange = {
-            .aspectMask = vk::ImageAspectFlagBits::eColor,
-            .baseMipLevel = 0,
-            .levelCount = 1,
-            .baseArrayLayer = 0,
-            .layerCount = 1,
-        },
-    };
-    const vk::DependencyInfo dependency { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier };
-    m_CommandBuffer.pipelineBarrier2(dependency);
+    if (m_TargetState != TextureState::ColorAttachment || !m_TargetStored)
+    {
+        Log::Fatal("Presentation requires stored swapchain color contents.");
+    }
+    TransitionImage(m_Image, false, m_TargetState, TextureState::Present);
+    m_TargetState = TextureState::Present;
 }
 
-void VulkanCommandBuffer::BeginRendering(const Color& clearColor, const GALTexture* const depth)
+void VulkanCommandBuffer::TransitionTexture(GALTexture& texture, const TextureState state)
+{
+    auto* const native = dynamic_cast<VulkanTexture*>(&texture);
+    if (native == nullptr || native->GetDevice() != m_Device ||
+        !((state == TextureState::ColorAttachment && texture.HasUsage(TextureUsage::ColorAttachment)) || (state == TextureState::DepthAttachment && texture.HasUsage(TextureUsage::DepthAttachment)) ||
+          (state == TextureState::ShaderRead && texture.HasUsage(TextureUsage::Sampled))))
+    {
+        Log::Fatal("Texture transition requires the same device and a state supported by its usage.");
+    }
+    if (state == TextureState::ShaderRead && !native->m_ContentsStored)
+    {
+        Log::Fatal("Sampling requires uploaded contents or a preceding attachment Store.");
+    }
+    TransitionImage(native->GetImage(), texture.HasUsage(TextureUsage::DepthAttachment), native->m_State, state);
+    native->m_State = state;
+}
+
+vk::AttachmentLoadOp VulkanCommandBuffer::ToLoadOp(const AttachmentLoadOp op)
+{
+    switch (op)
+    {
+    case AttachmentLoadOp::Clear:
+        return vk::AttachmentLoadOp::eClear;
+    case AttachmentLoadOp::Load:
+        return vk::AttachmentLoadOp::eLoad;
+    case AttachmentLoadOp::DontCare:
+        return vk::AttachmentLoadOp::eDontCare;
+    }
+    Log::Fatal("Unsupported attachment load operation.");
+}
+
+vk::AttachmentStoreOp VulkanCommandBuffer::ToStoreOp(const AttachmentStoreOp op)
+{
+    switch (op)
+    {
+    case AttachmentStoreOp::Store:
+        return vk::AttachmentStoreOp::eStore;
+    case AttachmentStoreOp::DontCare:
+        return vk::AttachmentStoreOp::eDontCare;
+    }
+    Log::Fatal("Unsupported attachment store operation.");
+}
+
+void VulkanCommandBuffer::BeginRendering(const RenderingDesc& desc)
 {
     if (m_Rendering)
     {
         Log::Fatal("Rendering passes cannot be nested.");
     }
-    vk::RenderingAttachmentInfo depthAttachment;
-    if (depth != nullptr)
+    const auto colorLoad = ToLoadOp(desc.color.loadOp);
+    const auto colorStore = ToStoreOp(desc.color.storeOp);
+    const auto* const color = dynamic_cast<const VulkanTexture*>(desc.color.texture);
+    if (desc.color.texture != nullptr && (color == nullptr || color->GetDevice() != m_Device || !color->HasUsage(TextureUsage::ColorAttachment) || color->m_State != TextureState::ColorAttachment))
     {
-        const auto* texture = dynamic_cast<const VulkanTexture*>(depth);
-        if (texture == nullptr || texture->GetDevice() != m_Device || depth->GetUsage() != TextureUsage::DepthAttachment || depth->GetExtent().width != m_Extent.width ||
-            depth->GetExtent().height != m_Extent.height)
+        Log::Fatal("Color attachment requires the same device, ColorAttachment usage and state.");
+    }
+    if (color == nullptr && m_TargetState != TextureState::ColorAttachment)
+    {
+        Log::Fatal("Swapchain color target must be transitioned before rendering.");
+    }
+    if (desc.color.loadOp == AttachmentLoadOp::Load && !(color == nullptr ? m_TargetStored : color->m_ContentsStored))
+    {
+        Log::Fatal("Color Load requires stored contents.");
+    }
+    const vk::Extent2D extent = color == nullptr ? m_Extent : vk::Extent2D { color->GetExtent().width, color->GetExtent().height };
+    const auto* const depth = dynamic_cast<const VulkanTexture*>(desc.depth.texture);
+    vk::RenderingAttachmentInfo depthAttachment;
+    if (desc.depth.texture != nullptr)
+    {
+        if (depth == nullptr || depth->GetDevice() != m_Device || !depth->HasUsage(TextureUsage::DepthAttachment) || depth->m_State != TextureState::DepthAttachment ||
+            depth->GetExtent().width != extent.width || depth->GetExtent().height != extent.height)
         {
-            Log::Fatal("Depth attachment requires the same device, DepthAttachment usage and the target extent.");
+            Log::Fatal("Depth attachment requires the same device, extent, DepthAttachment usage and state.");
         }
-        const auto stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
-        const vk::ImageMemoryBarrier2 barrier {
-            .srcStageMask = stages,
-            .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-            .dstStageMask = stages,
-            .dstAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-            .oldLayout = vk::ImageLayout::eUndefined,
-            .newLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
-            .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-            .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-            .image = texture->GetImage(),
-            .subresourceRange = { .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1 },
-        };
-        m_CommandBuffer.pipelineBarrier2(vk::DependencyInfo { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier });
+        if (desc.depth.loadOp == AttachmentLoadOp::Load && !depth->m_ContentsStored)
+        {
+            Log::Fatal("Depth Load requires stored contents.");
+        }
+        if (!std::isfinite(desc.depth.clearValue) || desc.depth.clearValue < 0.0f || desc.depth.clearValue > 1.0f)
+        {
+            Log::Fatal("Depth clear value must be finite and between zero and one.");
+        }
         depthAttachment = vk::RenderingAttachmentInfo {
-            .imageView = texture->GetView(),
+            .imageView = depth->GetView(),
             .imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
-            .loadOp = vk::AttachmentLoadOp::eClear,
-            .storeOp = vk::AttachmentStoreOp::eDontCare,
-            .clearValue = vk::ClearDepthStencilValue { 1.0f, 0 },
+            .loadOp = ToLoadOp(desc.depth.loadOp),
+            .storeOp = ToStoreOp(desc.depth.storeOp),
+            .clearValue = vk::ClearDepthStencilValue { desc.depth.clearValue, 0 },
         };
     }
-    const vk::ClearColorValue clearValue { clearColor.r, clearColor.g, clearColor.b, clearColor.a };
+    const auto& clear = desc.color.clearValue;
     const vk::RenderingAttachmentInfo colorAttachment {
-        .imageView = m_ImageView,
+        .imageView = color == nullptr ? m_ImageView : color->GetView(),
         .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-        .loadOp = vk::AttachmentLoadOp::eClear,
-        .storeOp = vk::AttachmentStoreOp::eStore,
-        .clearValue = clearValue,
+        .loadOp = colorLoad,
+        .storeOp = colorStore,
+        .clearValue = vk::ClearColorValue { clear.r, clear.g, clear.b, clear.a },
     };
     const vk::RenderingInfo renderingInfo {
-        .renderArea = {
-            .offset = { .x = 0, .y = 0 },
-            .extent = m_Extent,
-        },
+        .renderArea = { .offset = { .x = 0, .y = 0 }, .extent = extent },
         .layerCount = 1,
         .colorAttachmentCount = 1,
         .pColorAttachments = &colorAttachment,
         .pDepthAttachment = depth == nullptr ? nullptr : &depthAttachment,
     };
     m_CommandBuffer.beginRendering(renderingInfo);
+    m_ColorAttachment = color;
+    m_DepthAttachment = depth;
+    m_StoreColor = desc.color.storeOp == AttachmentStoreOp::Store;
+    m_StoreDepth = desc.depth.storeOp == AttachmentStoreOp::Store;
     m_DepthFormat = depth == nullptr ? Format::Unknown : depth->GetFormat();
+    m_ColorFormat = color == nullptr ? m_TargetFormat : color->GetFormat();
     m_Rendering = true;
 }
 
@@ -151,6 +230,18 @@ void VulkanCommandBuffer::EndRendering()
         Log::Fatal("No active rendering pass to end.");
     }
     m_CommandBuffer.endRendering();
+    if (m_ColorAttachment == nullptr)
+    {
+        m_TargetStored = m_StoreColor;
+    }
+    else
+    {
+        m_ColorAttachment->m_ContentsStored = m_StoreColor;
+    }
+    if (m_DepthAttachment != nullptr)
+    {
+        m_DepthAttachment->m_ContentsStored = m_StoreDepth;
+    }
     m_Rendering = false;
     m_DepthFormat = Format::Unknown;
 }
@@ -164,7 +255,7 @@ void VulkanCommandBuffer::SetPipeline(const GALPipelineState& pipelineState)
     }
     m_CommandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, vulkanPipeline->GetPipeline());
     m_Pipeline = vulkanPipeline;
-    m_ResourcesBound = false;
+    m_Resources = nullptr;
 }
 
 void VulkanCommandBuffer::SetResourceSet(const GALResourceSet& resources)
@@ -175,18 +266,28 @@ void VulkanCommandBuffer::SetResourceSet(const GALResourceSet& resources)
         Log::Fatal("Resource set must be bound with its creating pipeline.");
     }
     m_CommandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, m_Pipeline->GetLayout(), 0, set->GetHandle(), {});
-    m_ResourcesBound = true;
+    m_Resources = set;
 }
 
 void VulkanCommandBuffer::ValidateResources() const
 {
-    if (m_Pipeline == nullptr || (!m_Pipeline->GetResourceBindings().empty() && !m_ResourcesBound))
+    if (m_Pipeline == nullptr || (!m_Pipeline->GetResourceBindings().empty() && m_Resources == nullptr))
     {
         Log::Fatal("Draw requires a pipeline and all declared resource bindings.");
     }
-    if (!m_Rendering || m_Pipeline->GetDepthFormat() != m_DepthFormat)
+    if (m_Resources != nullptr)
     {
-        Log::Fatal("Draw requires an active rendering pass with a matching depth attachment format.");
+        for (const auto* texture : m_Resources->GetTextures())
+        {
+            if (texture->m_State != TextureState::ShaderRead || !texture->m_ContentsStored)
+            {
+                Log::Fatal("Draw requires sampled textures in ShaderRead state with stored contents.");
+            }
+        }
+    }
+    if (!m_Rendering || m_Pipeline->GetDepthFormat() != m_DepthFormat || m_Pipeline->GetColorFormat() != m_ColorFormat)
+    {
+        Log::Fatal("Draw requires an active rendering pass with matching color and depth attachment formats.");
     }
 }
 

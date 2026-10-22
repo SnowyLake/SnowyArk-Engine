@@ -23,12 +23,12 @@ std::unique_ptr<GALUIRenderer> GALUIRenderer::Create(GALDevice& device, const GA
         Log::Fatal("ImGui requires a Vulkan device.");
     }
     return std::make_unique<VulkanUIRenderer>(*vulkanDevice->m_Instance, *vulkanDevice->m_PhysicalDevice, *vulkanDevice->m_Device, vulkanDevice->m_GraphicsQueueFamily, *vulkanDevice->m_GraphicsQueue,
-                                              swapChain.GetColorFormat(), device.GetDepthFormat(), device.GetFrameCount());
+                                              swapChain.GetColorFormat(), Format::Unknown, device.GetFrameCount());
 }
 
 VulkanUIRenderer::VulkanUIRenderer(const vk::Instance instance, const vk::PhysicalDevice physicalDevice, const vk::Device device, const uint32_t queueFamily, const vk::Queue queue,
                                    const Format colorFormat, const Format depthFormat, const uint32_t frameCount)
-    : m_Device(device), m_DepthFormat(depthFormat)
+    : m_Device(device), m_ColorFormat(colorFormat), m_DepthFormat(depthFormat)
 {
     if (ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().BackendRendererUserData != nullptr || frameCount < 2)
     {
@@ -53,7 +53,7 @@ VulkanUIRenderer::VulkanUIRenderer(const vk::Instance instance, const vk::Physic
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachmentFormats = &color;
-    rendering.depthAttachmentFormat = static_cast<VkFormat>(VulkanUtils::ToVkFormat(depthFormat));
+    rendering.depthAttachmentFormat = depthFormat == Format::Unknown ? VK_FORMAT_UNDEFINED : static_cast<VkFormat>(VulkanUtils::ToVkFormat(depthFormat));
     if (!ImGui_ImplVulkan_Init(&info))
     {
         Log::Fatal("Failed to initialize the ImGui Vulkan renderer.");
@@ -77,13 +77,13 @@ void VulkanUIRenderer::Render(GALCommandBuffer& commandBuffer)
     {
         Log::Fatal("ImGui requires a Vulkan command buffer.");
     }
-    if (m_Device != vulkanCommands->m_Device || !vulkanCommands->m_Rendering || m_DepthFormat != vulkanCommands->m_DepthFormat)
+    if (m_Device != vulkanCommands->m_Device || !vulkanCommands->m_Rendering || m_ColorFormat != vulkanCommands->m_ColorFormat || m_DepthFormat != vulkanCommands->m_DepthFormat)
     {
-        Log::Fatal("ImGui requires an active pass with its creating device and matching depth format.");
+        Log::Fatal("ImGui requires an active pass with its creating device and matching color and depth formats.");
     }
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), vulkanCommands->m_CommandBuffer);
     vulkanCommands->m_Pipeline = nullptr;
-    vulkanCommands->m_ResourcesBound = false;
+    vulkanCommands->m_Resources = nullptr;
     vulkanCommands->m_BoundIndexCount = 0;
 }
 

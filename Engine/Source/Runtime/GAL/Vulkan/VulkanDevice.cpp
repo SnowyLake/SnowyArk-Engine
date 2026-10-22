@@ -62,10 +62,15 @@ std::unique_ptr<GALSwapChain> VulkanDevice::CreateSwapChain(const Window& window
 
 std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
 {
-    if (desc.colorFormat != Format::R8G8B8A8Srgb || desc.shaderSpirv.empty() || desc.vertexEntryName == nullptr || desc.fragmentEntryName == nullptr || desc.vertexEntryName[0] == '\0' ||
-        desc.fragmentEntryName[0] == '\0')
+    if ((desc.colorFormat != Format::R8G8B8A8Srgb && desc.colorFormat != Format::R8G8B8A8Unorm) || desc.shaderSpirv.empty() || desc.vertexEntryName == nullptr || desc.fragmentEntryName == nullptr ||
+        desc.vertexEntryName[0] == '\0' || desc.fragmentEntryName[0] == '\0')
     {
-        Log::Fatal("Graphics pipeline requires RGBA8 sRGB color, shader code and non-empty entry names.");
+        Log::Fatal("Graphics pipeline requires RGBA8 sRGB or UNorm color, shader code and non-empty entry names.");
+    }
+    const auto colorFeatures = m_PhysicalDevice.getFormatProperties(VulkanUtils::ToVkFormat(desc.colorFormat)).optimalTilingFeatures;
+    if (!(colorFeatures & vk::FormatFeatureFlagBits::eColorAttachment) || (desc.alphaBlendEnabled && !(colorFeatures & vk::FormatFeatureFlagBits::eColorAttachmentBlend)))
+    {
+        Log::Fatal("Color format does not support the requested attachment or blending state.");
     }
     const auto limits = m_PhysicalDevice.getProperties().limits;
     const auto& depth = desc.depth;
@@ -82,7 +87,7 @@ std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const Gra
     const vk::PipelineDepthStencilStateCreateInfo depthState {
         .depthTestEnable = depth.testEnabled,
         .depthWriteEnable = depth.writeEnabled,
-        .depthCompareOp = vk::CompareOp::eLess,
+        .depthCompareOp = VulkanUtils::ToVkCompareOp(depth.compareOp),
         .depthBoundsTestEnable = vk::False,
         .stencilTestEnable = vk::False,
     };
@@ -154,14 +159,20 @@ std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const Gra
         .depthClampEnable = vk::False,
         .rasterizerDiscardEnable = vk::False,
         .polygonMode = vk::PolygonMode::eFill,
-        .cullMode = vk::CullModeFlagBits::eNone,
+        .cullMode = VulkanUtils::ToVkCullMode(desc.cullMode),
         .frontFace = desc.frontFace == FrontFace::Clockwise ? vk::FrontFace::eClockwise : vk::FrontFace::eCounterClockwise,
         .depthBiasEnable = vk::False,
         .lineWidth = 1.0f,
     };
     constexpr vk::PipelineMultisampleStateCreateInfo multisampling { .rasterizationSamples = vk::SampleCountFlagBits::e1, .sampleShadingEnable = vk::False };
-    constexpr vk::PipelineColorBlendAttachmentState colorBlendAttachment {
-        .blendEnable = vk::False,
+    const vk::PipelineColorBlendAttachmentState colorBlendAttachment {
+        .blendEnable = desc.alphaBlendEnabled,
+        .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
+        .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
+        .colorBlendOp = vk::BlendOp::eAdd,
+        .srcAlphaBlendFactor = vk::BlendFactor::eOne,
+        .dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
+        .alphaBlendOp = vk::BlendOp::eAdd,
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
     };
     const vk::PipelineColorBlendStateCreateInfo colorBlending {
@@ -263,7 +274,7 @@ std::unique_ptr<GALPipelineState> VulkanDevice::CreateGraphicsPipeline(const Gra
 
     vk::raii::Pipeline pipeline(m_Device, nullptr, pipelineInfo);
     return std::make_unique<VulkanPipelineState>(std::move(resourceLayout), std::move(pipelineLayout), std::move(pipeline),
-                                                 std::vector<ResourceBinding>(desc.resourceBindings.begin(), desc.resourceBindings.end()), depth.format);
+                                                 std::vector<ResourceBinding>(desc.resourceBindings.begin(), desc.resourceBindings.end()), desc.colorFormat, depth.format);
 }
 
 std::unique_ptr<GALBuffer> VulkanDevice::CreateBuffer(const BufferDesc& desc)
@@ -336,26 +347,50 @@ std::unique_ptr<GALTexture> VulkanDevice::CreateTexture(const TextureDesc& desc)
         Log::Fatal("Texture requires a nonzero 2D extent within device limits.");
     }
     const bool depth = desc.usage == TextureUsage::DepthAttachment;
-    if ((desc.usage != TextureUsage::Sampled && !depth) || (depth ? (desc.format != Format::D32Sfloat && desc.format != Format::D16Unorm) : desc.format != Format::R8G8B8A8Srgb))
+    const bool color = desc.usage == TextureUsage::ColorAttachment || desc.usage == (TextureUsage::ColorAttachment | TextureUsage::Sampled);
+    const bool sampled = desc.usage == TextureUsage::Sampled || desc.usage == (TextureUsage::ColorAttachment | TextureUsage::Sampled);
+    const bool uploaded = !desc.initialData.empty();
+    if ((!sampled && !color && !depth) ||
+        (depth ? (desc.format != Format::D32Sfloat && desc.format != Format::D16Unorm) : (desc.format != Format::R8G8B8A8Srgb && desc.format != Format::R8G8B8A8Unorm)))
     {
         Log::Fatal("Texture format is incompatible with its usage.");
     }
-    if (depth && !desc.initialData.empty())
+    if ((uploaded && !sampled) || (!uploaded && !color && !depth))
     {
-        Log::Fatal("Depth attachments cannot have initial data.");
+        Log::Fatal("Sampled-only textures require initial data; attachment-only textures require empty data.");
     }
     const uint64_t texelCount = static_cast<uint64_t>(extent.width) * extent.height;
-    if (!depth && (texelCount > (std::numeric_limits<std::size_t>::max)() / 4 || desc.initialData.size_bytes() != texelCount * 4))
+    if (uploaded && (texelCount > (std::numeric_limits<std::size_t>::max)() / 4 || desc.initialData.size_bytes() != texelCount * 4))
     {
         Log::Fatal("Texture initial data must contain exactly width * height * 4 bytes.");
     }
     const auto format = VulkanUtils::ToVkFormat(desc.format);
-    const auto feature = depth ? vk::FormatFeatureFlagBits::eDepthStencilAttachment : vk::FormatFeatureFlagBits::eSampledImageFilterLinear;
-    if (!(m_PhysicalDevice.getFormatProperties(format).optimalTilingFeatures & feature))
+    vk::FormatFeatureFlags features;
+    vk::ImageUsageFlags usage;
+    if (depth)
+    {
+        features |= vk::FormatFeatureFlagBits::eDepthStencilAttachment;
+        usage |= vk::ImageUsageFlagBits::eDepthStencilAttachment;
+    }
+    if (color)
+    {
+        features |= vk::FormatFeatureFlagBits::eColorAttachment;
+        usage |= vk::ImageUsageFlagBits::eColorAttachment;
+    }
+    if (sampled)
+    {
+        features |= vk::FormatFeatureFlagBits::eSampledImage | vk::FormatFeatureFlagBits::eSampledImageFilterLinear;
+        usage |= vk::ImageUsageFlagBits::eSampled;
+    }
+    if (uploaded)
+    {
+        features |= vk::FormatFeatureFlagBits::eTransferDst;
+        usage |= vk::ImageUsageFlagBits::eTransferDst;
+    }
+    if ((m_PhysicalDevice.getFormatProperties(format).optimalTilingFeatures & features) != features)
     {
         Log::Fatal("Texture format does not support the required optimal tiling features.");
     }
-    const vk::ImageUsageFlags usage = depth ? vk::ImageUsageFlagBits::eDepthStencilAttachment : vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
     const auto properties = m_PhysicalDevice.getImageFormatProperties(format, vk::ImageType::e2D, vk::ImageTiling::eOptimal, usage, {});
     if (extent.width > properties.maxExtent.width || extent.height > properties.maxExtent.height)
     {
@@ -392,7 +427,7 @@ std::unique_ptr<GALTexture> VulkanDevice::CreateTexture(const TextureDesc& desc)
     };
     vk::raii::ImageView view(m_Device, viewInfo);
 
-    if (!depth)
+    if (uploaded)
     {
         const vk::DeviceSize size = desc.initialData.size_bytes();
         auto staging = CreateAllocatedBuffer(size, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -405,7 +440,7 @@ std::unique_ptr<GALTexture> VulkanDevice::CreateTexture(const TextureDesc& desc)
         TransitionImageLayout(commandBuffer, *image, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
         EndUpload(commandBuffer);
     }
-    return std::make_unique<VulkanTexture>(std::move(memory), std::move(image), std::move(view), extent, desc.format, desc.usage);
+    return std::make_unique<VulkanTexture>(std::move(memory), std::move(image), std::move(view), extent, desc.format, desc.usage, uploaded);
 }
 
 std::unique_ptr<GALSampler> VulkanDevice::CreateSampler(const SamplerDesc& desc)
@@ -462,17 +497,20 @@ std::unique_ptr<GALResourceSet> VulkanDevice::CreateResourceSet(const GALPipelin
     }
     std::vector<vk::DescriptorImageInfo> imageInfos;
     imageInfos.reserve(textures.size());
+    std::vector<const VulkanTexture*> sampledTextures;
+    sampledTextures.reserve(textures.size());
     for (std::size_t index = 0; index < textures.size(); ++index)
     {
         const auto& binding = textures[index];
         const auto* texture = dynamic_cast<const VulkanTexture*>(binding.texture);
         const auto* sampler = dynamic_cast<const VulkanSampler*>(binding.sampler);
-        if (texture == nullptr || sampler == nullptr || texture->GetDevice() != *m_Device || sampler->GetDevice() != *m_Device || texture->GetUsage() != TextureUsage::Sampled ||
+        if (texture == nullptr || sampler == nullptr || texture->GetDevice() != *m_Device || sampler->GetDevice() != *m_Device || !texture->HasUsage(TextureUsage::Sampled) ||
             std::ranges::none_of(vulkanPipeline->GetResourceBindings(), [&](const auto& entry) { return entry.binding == binding.binding && entry.type == ResourceType::SampledTexture; }) ||
             std::ranges::any_of(textures.first(index), [&](const auto& previous) { return previous.binding == binding.binding; }))
         {
             Log::Fatal("Invalid sampled texture binding: check layout, device, texture and sampler.");
         }
+        sampledTextures.push_back(texture);
         imageInfos.push_back({ .sampler = sampler->GetHandle(), .imageView = texture->GetView(), .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal });
     }
     vk::DescriptorPoolSize poolSizes[2] {};
@@ -503,7 +541,7 @@ std::unique_ptr<GALResourceSet> VulkanDevice::CreateResourceSet(const GALPipelin
             { .dstSet = *sets.front(), .dstBinding = textures[index].binding, .descriptorCount = 1, .descriptorType = vk::DescriptorType::eCombinedImageSampler, .pImageInfo = &imageInfos[index] });
     }
     m_Device.updateDescriptorSets(writes, {});
-    return std::make_unique<VulkanResourceSet>(*vulkanPipeline, std::move(pool), std::move(sets.front()));
+    return std::make_unique<VulkanResourceSet>(*vulkanPipeline, std::move(pool), std::move(sets.front()), std::move(sampledTextures));
 }
 
 uint32_t VulkanDevice::GetFrameCount() const
@@ -545,7 +583,7 @@ GALCommandBuffer* VulkanDevice::BeginFrame(GALSwapChain& swapChain)
     const vk::CommandBuffer commandBuffer = m_VkCommandBuffers[m_FrameIndex];
     commandBuffer.reset();
     commandBuffer.begin(vk::CommandBufferBeginInfo {});
-    m_CommandBuffers[m_FrameIndex]->BindTarget(vulkanSwapChain.GetImage(m_ImageIndex), vulkanSwapChain.GetImageView(m_ImageIndex), vulkanSwapChain.GetVkExtent());
+    m_CommandBuffers[m_FrameIndex]->BindTarget(vulkanSwapChain.GetImage(m_ImageIndex), vulkanSwapChain.GetImageView(m_ImageIndex), vulkanSwapChain.GetVkExtent(), vulkanSwapChain.GetColorFormat());
     return m_CommandBuffers[m_FrameIndex].get();
 }
 

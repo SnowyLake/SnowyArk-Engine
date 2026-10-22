@@ -2,6 +2,7 @@
 
 #include <span>
 
+#include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/GraphicsTypes.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
@@ -13,6 +14,8 @@ class VulkanUtils
 public:
     /// Maps an engine format to the corresponding Vulkan format.
     static vk::Format ToVkFormat(Format format);
+    static vk::CullModeFlags ToVkCullMode(CullMode mode);
+    static vk::CompareOp ToVkCompareOp(CompareOp op);
 
     /// Maps a Vulkan format to the corresponding engine format.
     static Format FromVkFormat(vk::Format format);

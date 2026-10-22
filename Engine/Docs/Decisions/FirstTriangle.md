@@ -41,7 +41,7 @@ Shader 是 `Engine/Assets/Shaders/Passes/Triangle.slang`, 入口 `MainVertex` �
 
 不创建 `VkRenderPass` 和 framebuffer. 图形管线带 `vk::PipelineRenderingCreateInfo`, 每帧 `beginRendering` / `endRendering`. 这与现行教程一致, 也更接近以后要做的多 pass.
 
-Instance 请求 Vulkan 1.4. 选设备时先丢掉 `apiVersion` 低于 1.4 的 GPU, 再用 `PhysicalDeviceFeatures2` 链查询 `dynamicRendering` 和 `synchronization2`; 缺一项就看下一张卡. 逻辑设备启用这两项. 从 present 到 color attachment 的 layout transition 使用 `ColorAttachmentOutput` 作为 source stage, 与 acquire semaphore 的 wait stage 对齐.
+Instance 请求 Vulkan 1.4. 选设备时先丢掉 `apiVersion` 低于 1.4 的 GPU, 再用 `PhysicalDeviceFeatures2` 链查询 `dynamicRendering` 和 `synchronization2`; 缺一项就看下一张卡. 逻辑设备启用这两项. acquire 后首次转为 color attachment 时, layout transition 使用 `ColorAttachmentOutput` 作为 source stage, 与 acquire semaphore 的 wait stage 对齐. 多 pass 的附件和资源状态约定见 [离屏附件](OffscreenRendering.md).
 
 ## Swapchain 只接受 R8G8B8A8Srgb
 

@@ -20,6 +20,8 @@
 | 图像解码, GAL 纹理与采样器, 上传和 Shader 采样 | [纹理图像](Decisions/TextureImages.md) |
 | 深度附件, 深度测试, 帧槽资源与尺寸变化 | [深度缓冲](Decisions/DepthBuffering.md) |
 | OBJ 导入, 顶点去重, UInt32 网格与模型资产许可 | [模型加载](Decisions/ModelLoading.md) |
+| 离屏颜色附件, load / store, 状态依赖与采样合成 | [离屏附件与资源状态](Decisions/OffscreenRendering.md) |
+| 剔除, 混合, 深度比较, 线性格式, 多对象与资源替换 | [绘制状态与资源替换](Decisions/DrawingStates.md) |
 | Dear ImGui 接入, 模型旋转面板与 UI 生命周期 | [内部 UI](Decisions/InternalUI.md) |
 | AI 修改代码, 验证结果和维护文档的要求 | [开发约定](../../AGENTS.md) |
 

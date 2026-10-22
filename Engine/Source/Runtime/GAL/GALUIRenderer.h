@@ -22,7 +22,7 @@ public:
 
     virtual void NewFrame() = 0;
 
-    /// Borrows this frame's ImGui draw data and command buffer. Call once, last in a matching color/depth pass.
+    /// Borrows this frame's ImGui draw data and command buffer. Call once, last in a swapchain-format color pass without depth.
     /// Invalidates graphics bindings; do not retain frame data across EndFrame, recreation or shutdown.
     virtual void Render(GALCommandBuffer& commandBuffer) = 0;
 

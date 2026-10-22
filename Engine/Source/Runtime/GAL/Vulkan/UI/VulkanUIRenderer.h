@@ -20,6 +20,7 @@ private:
     static void CheckResult(VkResult result) noexcept;
 
     vk::Device m_Device;
+    Format m_ColorFormat;
     Format m_DepthFormat;
 };
 }

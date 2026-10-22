@@ -14,6 +14,7 @@ enum class Format
 {
     Unknown,
     R8G8B8A8Srgb,
+    R8G8B8A8Unorm,
     R32G32Sfloat,
     R32G32B32Sfloat,
     D32Sfloat,

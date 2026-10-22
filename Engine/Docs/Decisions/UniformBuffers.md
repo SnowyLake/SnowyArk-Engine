@@ -23,9 +23,9 @@
 
 `GALDevice::GetFrameCount` 返回固定的在途帧槽数. `BeginFrame` 成功后, `GALCommandBuffer::GetFrameIndex` 返回已等待前次提交完成的槽号, 它不是 swapchain image index. 槽号只在本次有效录制期间使用, 不能跨 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或关闭保存为写入许可.
 
-`RenderPipeline` 初始化时为每个槽创建一个 Uniform 缓冲和一个资源集合. 每次成功取图后, 只更新当前槽的矩阵并绑定其集合. 当前 pass 每帧调用一次 `Render`; 如果同帧多次绘制需要不同常量, 必须使用不同缓冲区域或不同缓冲, 不能在录制后改写先前 draw 将读取的字节. 通用 `GALBuffer::Write` 不自动等待 GPU, 调用方负责同步; 当前槽的 fence 也不能保护在其他槽中共享使用的同一缓冲.
+`RenderPipeline` 初始化时为每个槽创建一个 Uniform 缓冲和一个资源集合. 每次成功取图后, 只更新当前槽的矩阵并绑定其集合. 当前 pass 每帧调用一次 `Render`; 如果同帧多次绘制需要不同常量, 必须使用不同缓冲区域或不同缓冲, 不能在录制后改写先前 draw 将读取的字节. 通用 `GALBuffer::Write` 不自动等待 GPU, 调用方负责同步; 当前槽的 fence 也不能保护在其他槽中共享使用的同一缓冲. 多对象使用每槽每对象独立 UBO / 集合, 录制方式和替换验证见 [多对象绘制](DrawingStates.md#多对象绘制).
 
-常规帧只计算矩阵, 拷贝 192 字节并绑定已有集合, 不增加动态分配, descriptor 分配或 GPU 等待. swapchain 重建不重建 UBO 和描述符; 恢复取图后依据新 extent 计算投影. 零尺寸和取图失败沿用原来的跳帧流程. 深度附件同样按帧槽持有, 尺寸变化时的替换规则见 [深度缓冲](DepthBuffering.md#帧槽与尺寸变化).
+常规帧只计算矩阵, 拷贝 192 字节并绑定已有集合, 不增加动态分配, descriptor 分配或 GPU 等待. swapchain 重建不重建模型 UBO 和对应描述符; 恢复取图后依据新 extent 计算投影. 零尺寸和取图失败沿用原来的跳帧流程. 离屏附件和合成集合也按帧槽持有, 尺寸变化时的替换规则见 [帧流程与资源寿命](OffscreenRendering.md#帧流程与资源寿命).
 
 资源集合借用管线, 缓冲以及绑定的纹理和采样器, 所有对象都要存活到 GPU 使用结束. 关闭时先等待 GPU, 然后释放集合及其借用的对象, 最后释放设备. 后端集合先释放 descriptor set 再释放 pool; 管线先释放 pipeline 再释放 pipeline layout 和 descriptor set layout. 初始化中的局部 RAII 对象也遵循此顺序. 设备等待失败仍沿用既有的故障清理路径.
 

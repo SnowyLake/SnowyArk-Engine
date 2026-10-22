@@ -21,13 +21,13 @@ Dear ImGui 通过 vcpkg 清单的 override 固定使用官方 1.92.8 port, 启�
 
 `SnowyArkEditorUI` 单独编译上述三个实现目录并链接 ImGui, `SnowyArk` 核心库排除两个可选适配目录. 适配通过窄范围友元借用窗口和设备状态, 不增加公开原生句柄 getter. Runtime 的 Application 和 RenderPipeline 只使用通用帧回调, 不依赖 EditorUI 或 ImGui; 无回调时可独立绘制模型.
 
-`Application::Tick(beforeRender, drawOverlay)` 每次成功 `BeginFrame` 后先同步执行 `beforeRender`. Editor 在该回调中通过 EditorUI 开始 Vulkan backend 帧, GLFW backend 帧和 ImGui 帧, 构建面板并更新本帧模型角度, 最后调用 `ImGui::Render` 生成绘制数据. 另一回调 `drawOverlay` 在模型 pass 末尾执行. 两个回调均只借用本次调用, 不保存到后续帧; 零尺寸或取图失败时均不执行. 最小化时仍由外层主循环等待窗口事件.
+`Application::Tick(beforeRender, drawOverlay)` 每次成功 `BeginFrame` 后先同步执行 `beforeRender`. Editor 在该回调中通过 EditorUI 开始 Vulkan backend 帧, GLFW backend 帧和 ImGui 帧, 构建面板并更新本帧模型角度, 最后调用 `ImGui::Render` 生成绘制数据. 另一回调 `drawOverlay` 在最终合成 pass 末尾执行. 两个回调均只借用本次调用, 不保存到后续帧; 零尺寸或取图失败时均不执行. 最小化时仍由外层主循环等待窗口事件.
 
-RenderPipeline 先绘制模型, 再在同一个 Dynamic Rendering pass 的末尾调用 `drawOverlay`, Editor 在其中调用 `GALUIRenderer::Render`, 最后结束 pass 并转换到 present. UI 不做第二次清屏. ImGui 管线声明与模型 pass 相同的颜色和深度格式, 同时禁用自身的深度测试与写入, 让面板覆盖模型. 官方后端改变 pipeline, descriptor, vertex/index buffer, viewport 和 scissor; Vulkan UI 适配录制后清空 GAL 缓存的绑定状态, 后续 GAL 绘制必须重新绑定.
+RenderPipeline 先绘制离屏模型, 再在 swapchain 的无深度合成 pass 中采样模型结果, 并在该 pass 的末尾调用 `drawOverlay`. Editor 在其中调用 `GALUIRenderer::Render`, 最后结束 pass 并转换到 present. UI 不额外清屏, ImGui 管线声明 swapchain 颜色格式且无深度附件, 深度测试与写入均关闭. 两个 pass 的附件和状态顺序见 [离屏附件](OffscreenRendering.md). 官方后端改变 pipeline, descriptor, vertex/index buffer, viewport 和 scissor; Vulkan UI 适配录制后清空 GAL 缓存的绑定状态, 后续 GAL 绘制必须重新绑定.
 
 ## 同步与资源生命周期
 
-UI renderer 不保存 swapchain image 或 image view. 当前后端的 `ImageCount` 用于顶点/索引缓冲轮转和纹理延迟回收, 设置为引擎固定的两个在途帧槽, 与 swapchain 的实际图像数量分开. 每个成功提交的帧最多调用一次 UI Render, 缓冲再次轮转到同一项前, 既有帧槽 fence 已保证较早提交完成. 空 UI 帧和取图跳帧不会缩短这个间隔. 仅窗口尺寸或 swapchain 图像数量变化时无需重建 UI backend; 当前颜色和深度格式在设备生命周期内固定.
+UI renderer 不保存 swapchain image 或 image view. 当前后端的 `ImageCount` 用于顶点/索引缓冲轮转和纹理延迟回收, 设置为引擎固定的两个在途帧槽, 与 swapchain 的实际图像数量分开. 每个成功提交的帧最多调用一次 UI Render, 缓冲再次轮转到同一项前, 既有帧槽 fence 已保证较早提交完成. 空 UI 帧和取图跳帧不会缩短这个间隔. 仅窗口尺寸或 swapchain 图像数量变化时无需重建 UI backend; 当前 UI pass 的颜色格式固定为 swapchain 格式, 始终无深度附件. UI Render 会在录制绘制前检查颜色和深度格式匹配, 拒绝将此管线用于 UNorm 离屏目标.
 
 Dear ImGui 在字体图集首次使用或新字形加入时分配并上传纹理, 官方后端的上传会等待图形队列完成. UI 几何缓冲也会在首次使用或容量不足时分配, 之后复用. 常规帧沿用现有帧槽同步, 引擎不为 UI 新增逐帧全设备等待. 本次只使用默认字体和少量控件, 未测量 UI 的 CPU/GPU 开销.
 
@@ -41,7 +41,7 @@ ImGui Vulkan backend 的 `CheckVkResultFn` 遵循 [官方示例](https://github.
 
 ## 验证
 
-CPU 矩阵回归检查 0 / 90 / 180 / 360 度, 45 度固定参考值, 超过一圈和负角度, 并拒绝非有限角度与零 extent; Application 未初始化时不执行回调, 且拒绝借用设备和 swapchain. GPU 回归在已有模型 pass 中叠加面板, 覆盖空 UI 帧, 超过两帧的缓冲复用, 零尺寸跳帧, 窗口缩放, 重复初始化拒绝, 重复关闭和重新初始化, 并在活动 pass 内检查 UI 绘制后的 GAL 绑定失效. Develop 同时启用 Vulkan validation 与同步检查.
+CPU 矩阵回归检查 0 / 90 / 180 / 360 度, 45 度固定参考值, 超过一圈和负角度, 并拒绝非有限角度与零 extent; Application 未初始化时不执行回调, 且拒绝借用设备和 swapchain. GPU 回归在最终无深度合成 pass 中叠加面板, 覆盖空 UI 帧, 超过两帧的缓冲复用, 零尺寸跳帧, 窗口缩放, 重复初始化拒绝, 重复关闭和重新初始化, 并在活动 pass 内检查 UI 绘制后的 GAL 绑定失效, 以及错误颜色附件的拒绝路径. Develop 同时启用 Vulkan validation 与同步检查.
 
 Application 集成回归在原有 GPU 测试资源, swapchain 和设备全部释放后复用同一窗口, 避免同时为窗口创建两个未退役的 swapchain. 测试先在无 ImGui context 时独立绘制, 再由 EditorUI 接入, 检查两种回调的时序, 跳帧与异常退出的关闭顺序.
 

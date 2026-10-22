@@ -54,8 +54,8 @@ public:
     /// Selects a supported depth-only attachment format, preferring D32Sfloat over D16Unorm. Stable for the initialized device.
     virtual Format GetDepthFormat() const = 0;
 
-    /// Creates a single-mip, single-layer, single-sample 2D texture. Sampled RGBA8 sRGB uploads synchronously for fragment reads.
-    /// DepthAttachment requires D32Sfloat or D16Unorm and no data; allocates without GPU waits, with undefined contents until BeginRendering clears it.
+    /// Creates a single-mip, single-layer, single-sample 2D texture. Sampled RGBA8 sRGB/UNorm uploads synchronously for fragment reads.
+    /// Empty ColorAttachment (optionally Sampled) and D32/D16 DepthAttachment allocate without GPU waits and start Undefined.
     /// Sampled uploads may block on earlier GPU work. Borrows initialData only for this call; invalid descriptions and backend failures throw.
     /// Destroy the texture after GPU completion and before this device. Upload failure requires application cleanup before further rendering.
     virtual std::unique_ptr<GALTexture> CreateTexture(const TextureDesc& desc) = 0;
@@ -76,12 +76,15 @@ public:
     /// Acquires the next swapchain image and begins recording.
     /// Returns a borrowed command buffer valid until EndFrame, the next BeginFrame on this device, swapchain recreation, or Shutdown. Returns null when this frame must be skipped.
     /// May wait for the in-flight fence of the current frame slot.
+    /// Abandoning recording after successful acquisition requires application cleanup before any further rendering.
     virtual GALCommandBuffer* BeginFrame(GALSwapChain& swapChain) = 0;
 
     /// Submits the recorded command buffer and presents the image.
     virtual void EndFrame(GALSwapChain& swapChain) = 0;
 
-    /// Waits until the GPU is idle. Throws on failure, including device lost.
+    /// Waits until submitted GPU work is idle. Throws on failure, including device lost.
+    /// Replace shared resources between EndFrame and the next BeginFrame, releasing old sets before their borrowed resources.
+    /// Does not submit or protect references in a currently recording command buffer.
     virtual void WaitIdle() = 0;
 
     /// Releases device-owned GPU objects without throwing. A failed cleanup wait is logged and remaining objects are still released.

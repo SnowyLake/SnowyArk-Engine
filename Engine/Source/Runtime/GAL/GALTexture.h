@@ -10,8 +10,23 @@ namespace SnowyArk
 
 enum class TextureUsage
 {
-    Sampled,
+    Sampled = 1,
+    DepthAttachment = 2,
+    ColorAttachment = 4,
+};
+
+constexpr TextureUsage operator|(const TextureUsage left, const TextureUsage right)
+{
+    return static_cast<TextureUsage>(static_cast<unsigned>(left) | static_cast<unsigned>(right));
+}
+
+enum class TextureState
+{
+    Undefined,
+    ColorAttachment,
     DepthAttachment,
+    ShaderRead,
+    Present,
 };
 
 struct TextureDesc
@@ -19,7 +34,8 @@ struct TextureDesc
     Extent2D extent;
     Format format = Format::R8G8B8A8Srgb;
     TextureUsage usage = TextureUsage::Sampled;
-    /// Sampled: tightly packed RGBA8 rows, exactly width * height * 4 bytes. DepthAttachment: empty. Borrowed only for CreateTexture.
+    /// Sampled-only requires tightly packed RGBA8 data. Color attachments may start empty; depth attachments require empty data.
+    /// Borrowed only for CreateTexture. Nonempty data must contain exactly width * height * 4 bytes.
     std::span<const std::byte> initialData;
 };
 
@@ -41,6 +57,11 @@ public:
     Format GetFormat() const
     {
         return m_Format;
+    }
+
+    bool HasUsage(const TextureUsage flag) const
+    {
+        return (static_cast<unsigned>(m_Usage) & static_cast<unsigned>(flag)) == static_cast<unsigned>(flag);
     }
 
     TextureUsage GetUsage() const

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include <Runtime/GAL/GALTexture.h>
 #include <Runtime/GAL/GraphicsTypes.h>
 
 namespace SnowyArk
@@ -10,7 +11,42 @@ namespace SnowyArk
 class GALBuffer;
 class GALPipelineState;
 class GALResourceSet;
-class GALTexture;
+
+enum class AttachmentLoadOp
+{
+    Clear,
+    Load,
+    DontCare,
+};
+
+enum class AttachmentStoreOp
+{
+    Store,
+    DontCare,
+};
+
+struct ColorAttachment
+{
+    /// Null selects this frame's acquired swapchain image; otherwise borrows a ColorAttachment texture.
+    const GALTexture* texture = nullptr;
+    AttachmentLoadOp loadOp = AttachmentLoadOp::Clear;
+    AttachmentStoreOp storeOp = AttachmentStoreOp::Store;
+    Color clearValue;
+};
+
+struct DepthAttachment
+{
+    const GALTexture* texture = nullptr;
+    AttachmentLoadOp loadOp = AttachmentLoadOp::Clear;
+    AttachmentStoreOp storeOp = AttachmentStoreOp::DontCare;
+    float clearValue = 1.0f;
+};
+
+struct RenderingDesc
+{
+    ColorAttachment color;
+    DepthAttachment depth;
+};
 
 class GALCommandBuffer
 {
@@ -23,17 +59,23 @@ public:
     /// Only valid for this successful BeginFrame recording, until EndFrame, the next BeginFrame, recreation or shutdown.
     virtual uint32_t GetFrameIndex() const = 0;
 
-    /// Transitions the current swapchain image to a color attachment layout.
+    /// Transitions the current swapchain image before each color pass, including dependencies for same-state reuse.
     virtual void TransitionToColorTarget() = 0;
 
     /// Transitions the current swapchain image to the present layout.
     virtual void TransitionToPresent() = 0;
 
-    /// Clears the current swapchain color target and optional same-device, same-extent DepthAttachment texture.
-    /// Depth is transitioned, cleared to 1, and discarded at pass end; no previous contents are preserved.
-    /// Borrow depth until GPU completion, and finish its previous GPU use before reuse (normally via its frame-slot fence).
-    /// Nested passes and invalid attachments throw before recording; every draw must match the pipeline's depth format.
-    virtual void BeginRendering(const Color& clearColor, const GALTexture* depth = nullptr) = 0;
+    /// Transitions a whole texture outside a pass, including dependencies when its state is unchanged.
+    /// Single-queue, serial recording only. Undefined/Present are not destination states for owned textures.
+    /// State advances during recording; a failed acquired frame requires cleanup, not continued rendering.
+    /// Does not wait for GPU completion or extend lifetime; callers synchronize cross-frame reuse and destruction.
+    virtual void TransitionTexture(GALTexture& texture, TextureState state) = 0;
+
+    /// Begins a single-color pass with optional same-device, same-extent depth. Attachments must already be in their attachment states.
+    /// Load requires uploaded contents or a preceding Store; DontCare store invalidates contents for later Load or sampling.
+    /// DontCare load leaves unwritten pixels undefined, even when followed by Store.
+    /// Borrows attachments until GPU completion. Nested passes and invalid descriptions throw before recording.
+    virtual void BeginRendering(const RenderingDesc& desc) = 0;
 
     /// Ends the current dynamic rendering pass.
     virtual void EndRendering() = 0;

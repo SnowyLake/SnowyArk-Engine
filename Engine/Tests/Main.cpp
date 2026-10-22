@@ -156,7 +156,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     auto swapChain = device->CreateSwapChain(window);
     CheckValidationLayerModule();
     ShaderLibrary shaders;
-    if (!shaders.Load("Passes/Triangle.spv") || !shaders.Load("Passes/TextureProbe.spv"))
+    if (!shaders.Load("Passes/Triangle.spv") || !shaders.Load("Passes/TextureProbe.spv") || !shaders.Load("Passes/Composite.spv") || !shaders.Load("Passes/ColorProbe.spv"))
     {
         Require(false, "GPU test shader load");
         return;
@@ -314,7 +314,9 @@ void TestRunner::RunGpuResourceChecks(Window& window)
         Require(commands != nullptr, "Frame acquired for foreign depth rejection");
         if (commands != nullptr)
         {
-            RequireThrows([&] { commands->BeginRendering({}, foreignDepth.get()); }, "Foreign depth attachment is rejected");
+            commands->TransitionToColorTarget();
+            RequireThrows([&] { commands->TransitionTexture(*foreignDepth, TextureState::DepthAttachment); }, "Foreign texture transition is rejected");
+            RequireThrows([&] { commands->BeginRendering({ .depth = { .texture = foreignDepth.get() } }); }, "Foreign depth attachment is rejected");
             renderPipeline.Render(*device, *commands, *swapChain);
             device->EndFrame(*swapChain);
         }
@@ -414,7 +416,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
         {
             const auto extent = swapChain->GetExtent();
             commandBuffer->TransitionToColorTarget();
-            commandBuffer->BeginRendering({ .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1 });
+            commandBuffer->BeginRendering({ .color = { .clearValue = { .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1 } } });
             if (rendered % device->GetFrameCount() == 0)
             {
                 commandBuffer->SetPipeline(*texturePipeline);
@@ -461,6 +463,9 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     Require(rendered == 8, "Model and triangle draws survive frame-slot reuse and swapchain recreation");
     device->WaitIdle();
     RunDepthChecks(*device, *swapChain, shaders, *texture, *sampler);
+    RunOffscreenChecks(*device, *swapChain, shaders);
+    RunDrawingStateChecks(*device, *swapChain, shaders);
+    RunResourceReplacementChecks(*device, *swapChain, shaders);
     RunUIChecks(window, *device, *swapChain, renderPipeline);
     textureResources.reset();
     renderPipeline.Shutdown();

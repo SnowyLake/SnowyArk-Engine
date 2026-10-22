@@ -55,6 +55,10 @@ public:
     /// Checks the pass's column-major transform convention, camera, aspect ratio, and zero-to-one depth.
     static void RunTransformChecks();
 
+    static void RunOffscreenChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
+    static void RunDrawingStateChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
+    static void RunResourceReplacementChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
+
     static void RunImageChecks();
     static void RunMeshChecks();
     static void RunLogChecks();

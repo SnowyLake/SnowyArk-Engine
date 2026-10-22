@@ -13,7 +13,7 @@
 
 本阶段对应 Vulkan 官方教程 Texture mapping 的 [Images](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/00_Images.html), [Image view and sampler](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/01_Image_view_and_sampler.html) 和 [Combined image sampler](https://docs.vulkan.org/tutorial/latest/06_Texture_mapping/02_Combined_image_sampler.html). 引擎从文件解码像素, 创建设备内图像与默认视图, 上传后通过独立采样器和资源集合在 fragment shader 中采样. 编辑器当前绘制带纹理和深度遮挡的 OBJ 模型, 见 [模型加载](ModelLoading.md) 和 [深度缓冲](DepthBuffering.md).
 
-本文描述 RGBA8 sRGB 采样颜色图, 二维, 单 mip, 单 layer 和单采样. 深度附件见 [深度缓冲](DepthBuffering.md); OBJ 模型加载见 [模型加载](ModelLoading.md); mipmap 生成, 多 set 和 Shader 反射留在后续阶段.
+本文描述 RGBA8 sRGB / UNorm 采样图, 二维, 单 mip, 单 layer 和单采样. 离屏附件及渲染后的采样见 [离屏附件与资源状态](OffscreenRendering.md); 深度附件见 [深度缓冲](DepthBuffering.md); OBJ 模型加载见 [模型加载](ModelLoading.md); mipmap 生成, 多 set 和 Shader 反射留在后续阶段.
 
 ## 文件解码
 
@@ -23,9 +23,9 @@
 
 ## GAL 资源接口
 
-`GALDevice::CreateTexture` 接收 `TextureDesc`: `extent`, `format`, `usage` 和只在调用期间借用的 `initialData`. 默认 `usage = Sampled`, 采样纹理只支持 `R8G8B8A8Srgb`, 非零二维尺寸, 单 mip, 单 layer 和单采样. 初始数据必须恰好为 `width * height * 4` 字节, 按行连续排列, 不含行填充. 无效尺寸, 格式和数据长度均抛出异常, 不提交上传命令. Vulkan 后端同时检查设备尺寸限制, optimal tiling 下格式与 `TransferDst | Sampled` 用途的支持, 以及线性过滤能力.
+`GALDevice::CreateTexture` 接收 `TextureDesc`: `extent`, `format`, `usage` 和只在调用期间借用的 `initialData`. 默认 `usage = Sampled`, 格式默认为 `R8G8B8A8Srgb`, 也支持 `R8G8B8A8Unorm`, 非零二维尺寸, 单 mip, 单 layer 和单采样. 仅使用 Sampled 用途时, 初始数据必须恰好为 `width * height * 4` 字节, 按行连续排列, 不含行填充. 无效尺寸, 格式和数据长度均抛出异常, 不提交上传命令. Vulkan 后端同时检查设备尺寸限制, optimal tiling 下格式与 `TransferDst | Sampled` 用途的支持, 以及线性过滤能力.
 
-返回的 `GALTexture` 独占图像资源和覆盖整个图像的默认二维 view, 并保存 extent / format / usage 元信息. 采样纹理创建成功返回时, 上传已完成, 图像处于 fragment shader 可读取的状态. 图像布局, view, 内存, 暂存缓冲和提交对象留在 Vulkan 后端, 不向上层暴露通用屏障, 子资源视图或传输队列接口.
+返回的 `GALTexture` 独占图像资源和覆盖整个图像的默认二维 view, 并保存 extent / format / usage 元信息. 带初始数据的采样纹理创建成功返回时, 上传已完成, 图像处于 fragment shader 可读取的状态. `ColorAttachment | Sampled` 还可创建空的离屏颜色图, 由绘制初始化后再采样, 见 [附件与内容](OffscreenRendering.md#附件与内容). 图像布局, view, 内存, 暂存缓冲和提交对象留在 Vulkan 后端, 上层通过 GAL 整图状态声明跨 pass 依赖, 不直接操作 Vulkan 屏障, 子资源视图或传输队列.
 
 纹理必须在 GPU 使用结束后释放, 且创建它的设备仍然存活. `VulkanTexture` 依次销毁 view, image 和绑定的 device memory. 每张纹理当前独立分配一次内存; 资源数量需要时再引入子分配.
 
@@ -55,9 +55,9 @@
 
 Vulkan 将每项 SampledTexture 映射为 combined image sampler, 在 pool 中预留对应容量, 写入默认 view, sampler 和 `ShaderReadOnlyOptimal`. `Triangle.slang` 用 `[[vk::binding(1, 0)]] Sampler2D<float4>` 声明并调用 `Sample(uv)`, 对应 [Slang combined texture sampler](https://docs.shader-slang.org/en/latest/external/slang/docs/user-guide/a2-01-spirv-target-specific.html#combined-texture-sampler). set 0 / binding 0 仍为 MVP Uniform. 绑定和绘制的状态检查, 管线身份限制与 Uniform 相同, 见 [GAL 接口](UniformBuffers.md#gal-接口).
 
-UV 从 location 2 读入, 由顶点阶段插值传给 fragment shader. 模型 UV 在 OBJ 导入时翻转 V, 对应解码数据的顶部首行, 见 [导入规则](ModelLoading.md#cpu-网格与导入规则). Shader 将纹理采样值乘以顶点颜色; 导入模型的顶点色为白色, 保留纹理本色. sRGB 纹理采样时将 RGB 解码为线性值, sRGB 颜色附件在写入时编码, Shader 不额外做 gamma 转换, alpha 保持线性.
+UV 从 location 2 读入, 由顶点阶段插值传给 fragment shader. 模型 UV 在 OBJ 导入时翻转 V, 对应解码数据的顶部首行, 见 [导入规则](ModelLoading.md#cpu-网格与导入规则). Shader 将纹理采样值乘以顶点颜色; 导入模型的顶点色为白色, 保留纹理本色. sRGB 纹理采样时将 RGB 解码为线性值, sRGB 颜色附件在写入时编码, Shader 不额外做 gamma 转换, alpha 保持线性. UNorm 不做 sRGB 编解码, 格式选择与附件匹配见 [颜色格式与附件匹配](DrawingStates.md#颜色格式与附件匹配).
 
-纹理和采样器不可变, 所有帧槽共享; 各槽单独持有 UBO 和资源集合. swapchain 重建不重建这些采样资源; 深度图的每槽所有权与尺寸更新见 [深度缓冲](DepthBuffering.md#帧槽与尺寸变化). 资源集合借用的管线, 缓冲, 纹理和采样器必须存活到集合释放且 GPU 使用结束. 关闭时先等待 GPU, 再销毁各槽的集合, 最后释放其引用的资源和设备.
+上传后的模型纹理与采样器由所有帧槽共享, 各槽单独持有模型 UBO 和资源集合. swapchain 重建不重建这些模型采样资源; 离屏颜色图及其合成集合则按帧槽持有, 尺寸更新见 [帧流程与资源寿命](OffscreenRendering.md#帧流程与资源寿命). 资源集合借用的管线, 缓冲, 纹理和采样器必须存活到集合释放且 GPU 使用结束. 关闭时先等待 GPU, 再销毁各槽的集合, 最后释放其引用的资源和设备. 跨槽共享资源的运行时更新见 [资源替换](DrawingStates.md#资源替换).
 
 ## 示例与验证
 
@@ -65,4 +65,4 @@ UV 从 location 2 读入, 由顶点阶段插值传给 fragment shader. 模型 UV
 
 CPU 回归逐字节检查 PNG 解码, 通道顺序, 缺省 alpha 和顶部行顺序, 并检查带 alpha 的图像及 Unicode 路径, 缺失 / 空 / 损坏文件. GPU 回归经 GAL 检查上传元信息, 无效格式, 尺寸和字节数, 同时提交普通, 奇数宽度和单像素上传. 采样用例覆盖 sampler 状态及无效输入, 跨类型重复编号, 阶段限制, 缺失 / 空 / 未知 / 错误类型资源, 跨设备纹理与采样器, 无序输入, texture-only 集合和绑定状态重置. 实际提交纹理模型与 UV 超出 0 到 1 的三角形, 覆盖帧槽复用, swapchain 重建及重新初始化.
 
-GPU 测试执行实际采样并检查提交与 Vulkan validation, 不读回比对 GPU 图像内容. UV 方向, 过滤质量和图案仍需目视检查. 运行命令, Develop / Release 的 validation 差异及其余验证边界见 [编译与测试](../Building.md#编译与测试).
+上传与绑定用例执行实际采样并检查提交与 Vulkan validation. [离屏颜色探针](OffscreenRendering.md#验证与边界) 进一步通过 Shader 比较和查询验证限定区域的采样颜色及方向, 但不比对完整画面. [绘制状态验证](DrawingStates.md#验证与边界) 还检查 UNorm / sRGB 来源采样, alpha 混合和资源替换后的多对象颜色. 模型 UV, 过滤质量和图案仍需目视检查. 运行命令, Develop / Release 的 validation 差异及其余验证边界见 [编译与测试](../Building.md#编译与测试).

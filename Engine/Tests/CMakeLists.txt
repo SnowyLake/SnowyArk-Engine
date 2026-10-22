@@ -17,7 +17,7 @@ target_link_libraries(
         Vulkan::Vulkan
 )
 
-# Backend-only occlusion queries verify depth without adding a query/readback API to GAL.
+# Backend-only occlusion queries verify depth and sampled colors without adding a query/readback API to GAL.
 target_compile_definitions(SnowyArkTests PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS VK_USE_PLATFORM_WIN32_KHR)
 
 add_test(NAME SnowyArkTests COMMAND SnowyArkTests)
@@ -28,6 +28,11 @@ add_test(NAME SnowyArkLogTests
 snowyark_add_slang_shader(SnowyArkTextureProbeShader
     OUTPUT_NAME "TextureProbe.spv"
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Shaders/TextureProbe.slang"
+)
+
+snowyark_add_slang_shader(SnowyArkColorProbeShader
+    OUTPUT_NAME "ColorProbe.spv"
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ColorProbe.slang"
 )
 
 option(SNOWYARK_GPU_TESTS "Run windowed Vulkan regression checks with CTest" OFF)
@@ -42,8 +47,14 @@ add_custom_target(SnowyArkTestAssets
         "$<TARGET_PROPERTY:SnowyArkTriangleShader,SNOWYARK_SHADER_OUTPUT>"
         "$<TARGET_FILE_DIR:SnowyArkTests>/Shaders/Passes/Triangle.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_PROPERTY:SnowyArkCompositeShader,SNOWYARK_SHADER_OUTPUT>"
+        "$<TARGET_FILE_DIR:SnowyArkTests>/Shaders/Passes/Composite.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "$<TARGET_PROPERTY:SnowyArkTextureProbeShader,SNOWYARK_SHADER_OUTPUT>"
         "$<TARGET_FILE_DIR:SnowyArkTests>/Shaders/Passes/TextureProbe.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_PROPERTY:SnowyArkColorProbeShader,SNOWYARK_SHADER_OUTPUT>"
+        "$<TARGET_FILE_DIR:SnowyArkTests>/Shaders/Passes/ColorProbe.spv"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:SnowyArkTests>/Textures"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${PROJECT_SOURCE_DIR}/Assets/Textures/Checker.png"
@@ -56,7 +67,7 @@ add_custom_target(SnowyArkTestAssets
         "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.obj"
         "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.LICENSE.txt"
         "$<TARGET_FILE_DIR:SnowyArkTests>/Models"
-    DEPENDS SnowyArkTriangleShader SnowyArkTextureProbeShader
+    DEPENDS SnowyArkCompositeShader SnowyArkTriangleShader SnowyArkTextureProbeShader SnowyArkColorProbeShader
 )
 add_dependencies(SnowyArkTests SnowyArkTestAssets)
 snowyark_deploy_validation(SnowyArkTests)

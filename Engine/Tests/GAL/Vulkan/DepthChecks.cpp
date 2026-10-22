@@ -99,7 +99,7 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
         const UniformBufferBinding uniformBinding { .binding = 0, .buffer = uniform.get(), .size = sizeof(transforms) };
         auto transformResources = device.CreateResourceSet(*transformPipeline, std::span { &uniformBinding, 1 }, std::span { &sampled, 1 });
         const auto nativeDevice = dynamic_cast<const VulkanTexture&>(*depth).GetDevice();
-        auto queries = nativeDevice.createQueryPoolUnique({ .queryType = vk::QueryType::eOcclusion, .queryCount = 9 });
+        auto queries = nativeDevice.createQueryPoolUnique({ .queryType = vk::QueryType::eOcclusion, .queryCount = 10 });
         GpuCleanupWait cleanup { device };
         uint32_t rendered = 0;
         for (uint32_t attempt = 0; attempt < 16 && rendered < 2; ++attempt)
@@ -110,7 +110,7 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
                 continue;
             }
             const auto native = dynamic_cast<VulkanCommandBuffer&>(*commands).GetHandle();
-            native.resetQueryPool(*queries, rendered == 0 ? 0u : 4u, rendered == 0 ? 9u : 4u);
+            native.resetQueryPool(*queries, rendered == 0 ? 0u : 4u, rendered == 0 ? 10u : 4u);
             commands->TransitionToColorTarget();
             commands->BeginRendering({});
             commands->SetPipeline(*pipeline);
@@ -118,10 +118,12 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
             RequireThrows([&] { commands->Draw(3, 1); }, "Depth pipeline requires a depth attachment");
             commands->EndRendering();
             commands->TransitionToColorTarget();
-            RequireThrows([&] { commands->BeginRendering({}, &texture); }, "Sampled texture cannot be a depth attachment");
-            RequireThrows([&] { commands->BeginRendering({}, smallDepth.get()); }, "Depth extent must match color target");
-            commands->BeginRendering({}, depth.get());
-            RequireThrows([&] { commands->BeginRendering({}, depth.get()); }, "Nested rendering is rejected");
+            RequireThrows([&] { commands->BeginRendering({ .depth = { .texture = &texture } }); }, "Sampled texture cannot be a depth attachment");
+            commands->TransitionTexture(*smallDepth, TextureState::DepthAttachment);
+            RequireThrows([&] { commands->BeginRendering({ .depth = { .texture = smallDepth.get() } }); }, "Depth extent must match color target");
+            commands->TransitionTexture(*depth, TextureState::DepthAttachment);
+            commands->BeginRendering({ .depth = { .texture = depth.get(), .storeOp = AttachmentStoreOp::Store } });
+            RequireThrows([&] { commands->BeginRendering({ .depth = { .texture = depth.get() } }); }, "Nested rendering is rejected");
             commands->SetViewport({ .width = static_cast<float>(extent.width), .height = static_cast<float>(extent.height) });
             commands->SetScissor({ .width = extent.width, .height = extent.height });
             commands->SetPipeline(*colorOnly);
@@ -161,6 +163,15 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
                 draw(7, *readOnly, *readOnlyResources, true);
             }
             commands->EndRendering();
+            if (rendered == 0)
+            {
+                commands->TransitionToColorTarget();
+                commands->TransitionTexture(*depth, TextureState::DepthAttachment);
+                commands->BeginRendering({ .color = { .loadOp = AttachmentLoadOp::Load }, .depth = { .texture = depth.get(), .loadOp = AttachmentLoadOp::Load } });
+                commands->SetScissor({ .width = extent.width, .height = extent.height });
+                draw(9, *pipeline, *resources, true);
+                commands->EndRendering();
+            }
             RequireThrows([&] { commands->Draw(3, 1); }, "Drawing after rendering ends is rejected");
             RequireThrows([&] { commands->EndRendering(); }, "Ending an inactive pass is rejected");
             commands->TransitionToPresent();
@@ -172,14 +183,15 @@ void TestRunner::RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, Shad
         Require(rendered == 2, "Depth probe submits both passes");
         if (rendered == 2)
         {
-            uint64_t visible[9] {};
-            const auto result = nativeDevice.getQueryPoolResults(*queries, 0, 9, sizeof(visible), visible, sizeof(uint64_t), vk::QueryResultFlagBits::e64);
+            uint64_t visible[10] {};
+            const auto result = nativeDevice.getQueryPoolResults(*queries, 0, 10, sizeof(visible), visible, sizeof(uint64_t), vk::QueryResultFlagBits::e64);
             Require(result == vk::Result::eSuccess, "Depth visibility queries are available after completion");
             Require(visible[0] > 0 && visible[1] == 0 && visible[2] == 0, "Less rejects farther and equal-depth geometry");
             Require(visible[3] > 0, "Disabling depth testing makes farther geometry visible");
             Require(visible[4] > 0 && visible[5] > 0 && visible[6] > 0, "Reuse clears depth, read-only testing does not write, and nearer geometry passes");
             Require(visible[7] == 0, "Read-only depth testing still rejects occluded geometry");
             Require(visible[8] > 0, "GLM Uniform matrices reach the expected screen region through the production shader");
+            Require(visible[9] == 0, "Store then Load preserves depth occlusion across passes");
             Log::Info("Depth visibility probe passed for {}.", format == Format::D32Sfloat ? "D32Sfloat" : "D16Unorm");
         }
     }
