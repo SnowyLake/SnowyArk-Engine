@@ -13,6 +13,9 @@
 #include <Runtime/GAL/GraphicsTypes.h>
 #include <Runtime/Image/ImageData.h>
 #include <Runtime/RenderPipeline/RenderTransforms.h>
+#include <Runtime/Scene/MeshRenderer.h>
+#include <Runtime/Scene/Scene.h>
+#include <Runtime/Scene/Transform.h>
 #include <Runtime/Shader/ShaderLibrary.h>
 
 namespace SnowyArk
@@ -75,11 +78,7 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     frames.reserve(device.GetFrameCount());
     for (uint32_t index = 0; index < device.GetFrameCount(); ++index)
     {
-        auto uniforms = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(RenderTransforms) });
-        const UniformBufferBinding binding { .binding = 0, .buffer = uniforms.get(), .size = sizeof(RenderTransforms) };
-        const SampledTextureBinding textureBinding { .binding = 1, .texture = texture.get(), .sampler = sampler.get() };
-        auto resources = device.CreateResourceSet(*pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
-        FrameResources frame { .uniforms = std::move(uniforms), .resources = std::move(resources) };
+        FrameResources frame;
         UpdateFrameTargets(device, frame, swapChain.GetExtent(), *compositionPipeline, *compositionSampler);
         frames.push_back(std::move(frame));
     }
@@ -97,13 +96,26 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     return true;
 }
 
-void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const float rotationDegrees, const std::function<void(GALCommandBuffer&)>& drawOverlay)
+void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay)
 {
     const Extent2D extent = swapChain.GetExtent();
-    const auto transforms = RenderTransforms::Create(rotationDegrees, extent);
+    CollectModels(scene, m_Models);
     auto& frame = m_Frames.at(commandBuffer.GetFrameIndex());
     UpdateFrameTargets(device, frame, extent, *m_CompositionPipeline, *m_CompositionSampler);
-    frame.uniforms->Write(std::as_bytes(std::span { &transforms, 1 }));
+    while (frame.objects.size() < m_Models.size())
+    {
+        auto uniforms = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(RenderTransforms) });
+        const UniformBufferBinding binding { .binding = 0, .buffer = uniforms.get(), .size = sizeof(RenderTransforms) };
+        const SampledTextureBinding textureBinding { .binding = 1, .texture = m_Texture.get(), .sampler = m_Sampler.get() };
+        auto resources = device.CreateResourceSet(*m_Pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
+        frame.objects.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources) });
+    }
+    auto transforms = RenderTransforms::Create(glm::mat4(1.0f), extent);
+    for (size_t index = 0; index < m_Models.size(); ++index)
+    {
+        transforms.SetModel(m_Models[index]);
+        frame.objects[index].uniforms->Write(std::as_bytes(std::span { &transforms, 1 }));
+    }
     const Viewport viewport { .x = 0.0f, .y = static_cast<float>(extent.height), .width = static_cast<float>(extent.width), .height = -static_cast<float>(extent.height) };
     const Rect2D scissor { .x = 0, .y = 0, .width = extent.width, .height = extent.height };
     constexpr Color clearColor { .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1.0f };
@@ -112,12 +124,15 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     commandBuffer.TransitionTexture(*frame.depth, TextureState::DepthAttachment);
     commandBuffer.BeginRendering({ .color = { .texture = frame.color.get(), .clearValue = clearColor }, .depth = { .texture = frame.depth.get() } });
     commandBuffer.SetPipeline(*m_Pipeline);
-    commandBuffer.SetResourceSet(*frame.resources);
     commandBuffer.SetVertexBuffer(*m_VertexBuffer);
     commandBuffer.SetIndexBuffer(*m_IndexBuffer, IndexType::UInt32);
     commandBuffer.SetViewport(viewport);
     commandBuffer.SetScissor(scissor);
-    commandBuffer.DrawIndexed(m_IndexCount, 1);
+    for (size_t index = 0; index < m_Models.size(); ++index)
+    {
+        commandBuffer.SetResourceSet(*frame.objects[index].resources);
+        commandBuffer.DrawIndexed(m_IndexCount, 1);
+    }
     commandBuffer.EndRendering();
 
     commandBuffer.TransitionTexture(*frame.color, TextureState::ShaderRead);
@@ -136,6 +151,33 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
     commandBuffer.TransitionToPresent();
 }
 
+void RenderPipeline::Shutdown()
+{
+    m_Models.clear();
+    m_Frames.clear();
+    m_Pipeline.reset();
+    m_CompositionPipeline.reset();
+    m_CompositionSampler.reset();
+    m_VertexBuffer.reset();
+    m_IndexBuffer.reset();
+    m_IndexCount = 0;
+    m_Texture.reset();
+    m_Sampler.reset();
+}
+
+void RenderPipeline::CollectModels(const Scene& scene, std::vector<glm::mat4>& models)
+{
+    models.clear();
+    const auto view = scene.GetRegistry().view<const Transform, const MeshRenderer>();
+    for (const auto handle : view)
+    {
+        if (scene.IsActive(handle))
+        {
+            models.push_back(view.get<const Transform>(handle).localToWorld);
+        }
+    }
+}
+
 void RenderPipeline::UpdateFrameTargets(GALDevice& device, FrameResources& frame, const Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler)
 {
     if (frame.color != nullptr && frame.color->GetExtent().width == extent.width && frame.color->GetExtent().height == extent.height)
@@ -151,19 +193,6 @@ void RenderPipeline::UpdateFrameTargets(GALDevice& device, FrameResources& frame
     frame.color = std::move(color);
     frame.depth = std::move(depth);
     frame.composition = std::move(composition);
-}
-
-void RenderPipeline::Shutdown()
-{
-    m_Frames.clear();
-    m_Pipeline.reset();
-    m_CompositionPipeline.reset();
-    m_CompositionSampler.reset();
-    m_VertexBuffer.reset();
-    m_IndexBuffer.reset();
-    m_IndexCount = 0;
-    m_Texture.reset();
-    m_Sampler.reset();
 }
 
 }

@@ -4,6 +4,7 @@ Standard: c++20
 ColumnLimit: 200
 AccessModifierOffset: -4
 BreakBeforeBraces: Allman
+BreakTemplateDeclarations: Yes
 PointerAlignment: Left
 AllowAllArgumentsOnNextLine: false
 AllowAllParametersOfDeclarationOnNextLine: false

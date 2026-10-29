@@ -8,6 +8,7 @@
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/Platform/Window.h>
+#include <Runtime/Scene/World.h>
 
 namespace SnowyArk
 {
@@ -56,16 +57,18 @@ bool Application::Initialize(Window& window)
         return false;
     }
 
+    m_World = std::make_unique<World>();
     Log::Info("Runtime application initialized.");
     return true;
 }
 
-void Application::Tick(const std::function<void()>& beforeRender, const std::function<void(GALCommandBuffer&)>& drawOverlay)
+void Application::Tick(const float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay)
 {
-    if (m_Window == nullptr || m_Device == nullptr || m_SwapChain == nullptr)
+    if (m_World == nullptr || m_ShuttingDown)
     {
         return;
     }
+    m_World->Update(deltaTime);
     if (m_Window->GetWidth() == 0 || m_Window->GetHeight() == 0)
     {
         return;
@@ -80,12 +83,35 @@ void Application::Tick(const std::function<void()>& beforeRender, const std::fun
     {
         return;
     }
-    if (beforeRender)
-    {
-        beforeRender();
-    }
-    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_ModelRotationDegrees, drawOverlay);
+    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_World->GetScene(), drawOverlay);
     m_Device->EndFrame(*m_SwapChain);
+}
+
+void Application::Shutdown() noexcept
+{
+    if (m_ShuttingDown)
+    {
+        return;
+    }
+    m_ShuttingDown = true;
+    if (m_Device != nullptr)
+    {
+        CleanupWait::TryWait([this] { m_Device->WaitIdle(); });
+    }
+    if (m_World != nullptr)
+    {
+        m_World->Shutdown();
+        m_World.reset();
+    }
+    m_RenderPipeline.Shutdown();
+    m_SwapChain.reset();
+    if (m_Device != nullptr)
+    {
+        m_Device->Shutdown();
+        m_Device.reset();
+    }
+    m_Window = nullptr;
+    m_ShuttingDown = false;
 }
 
 GALDevice& Application::GetDevice()
@@ -106,26 +132,13 @@ GALSwapChain& Application::GetSwapChain()
     return *m_SwapChain;
 }
 
-void Application::SetModelRotationDegrees(const float rotationDegrees)
+World& Application::GetWorld()
 {
-    m_ModelRotationDegrees = rotationDegrees;
-}
-
-void Application::Shutdown() noexcept
-{
-    if (m_Device != nullptr)
+    if (m_World == nullptr)
     {
-        CleanupWait::TryWait([this] { m_Device->WaitIdle(); });
+        Log::Fatal("Application world is unavailable before initialization or after shutdown.");
     }
-    m_RenderPipeline.Shutdown();
-    m_SwapChain.reset();
-    if (m_Device != nullptr)
-    {
-        m_Device->Shutdown();
-        m_Device.reset();
-    }
-    m_Window = nullptr;
-    m_ModelRotationDegrees = 0.0f;
+    return *m_World;
 }
 
 }

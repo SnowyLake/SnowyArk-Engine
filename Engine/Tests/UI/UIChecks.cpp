@@ -2,6 +2,7 @@
 #include <string_view>
 
 #include <TestRunner.h>
+#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 
 #include <Editor/UI/EditorUI.h>
@@ -12,6 +13,12 @@
 #include <Runtime/GAL/GALTexture.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/RenderPipeline/RenderPipeline.h>
+#include <Runtime/Scene/MeshRenderer.h>
+#include <Runtime/Scene/Name.h>
+#include <Runtime/Scene/Scene.h>
+#include <Runtime/Scene/ScriptComponent.h>
+#include <Runtime/Scene/Transform.h>
+#include <Runtime/Scene/World.h>
 
 namespace SnowyArk
 {
@@ -28,6 +35,11 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
     Require(!ui.Initialize(window, device, swapChain), "Repeated ImGui initialization preserves the live context");
     uint32_t rendered = 0;
     float rotationDegrees = 0.0f;
+    World sceneWorld;
+    auto& scene = sceneWorld.GetScene();
+    auto model = scene.CreateEntity("UI model");
+    model.AddComponent<Transform>();
+    model.AddComponent<MeshRenderer>();
     for (uint32_t attempt = 0; attempt < 40 && rendered < 12; ++attempt)
     {
         window.PumpEvents();
@@ -54,7 +66,11 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
             RequireThrows([&] { ui.GetRenderer()->Render(*commands); }, "ImGui rejects a color attachment that differs from its pipeline format");
             commands->EndRendering();
         }
-        renderPipeline.Render(device, *commands, swapChain, rotationDegrees,
+        auto& transform = model.GetComponent<Transform>();
+        transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
+        transform.dirty = true;
+        sceneWorld.Update(0.0f);
+        renderPipeline.Render(device, *commands, swapChain, scene,
                               [&](GALCommandBuffer& overlayCommands)
                               {
                                   ui.GetRenderer()->Render(overlayCommands);
@@ -83,6 +99,39 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
 
 void TestRunner::RunApplicationUIChecks(Window& window)
 {
+    class MoveModel : public ScriptComponent
+    {
+    private:
+        Application& m_Application;
+        float& m_Elapsed;
+        bool& m_Destroyed;
+
+    public:
+        MoveModel(Application& application, float& elapsed, bool& destroyed)
+            : m_Application(application), m_Elapsed(elapsed), m_Destroyed(destroyed)
+        {
+        }
+
+        void Update(const float deltaTime) override
+        {
+            m_Elapsed += deltaTime;
+            auto& transform = GetEntity().GetComponent<Transform>();
+            transform.position.x = m_Elapsed;
+            transform.dirty = true;
+        }
+
+        void OnDestroy() override
+        {
+            TestRunner::Require(!m_Destroyed, "Application shutdown delivers OnDestroy exactly once");
+            m_Application.Shutdown();
+            m_Application.GetDevice();
+            TestRunner::Require(GetEntity().HasComponent<Transform>(), "Recursive application shutdown does not destroy active cleanup callbacks or their dependencies");
+            m_Destroyed = true;
+        }
+    };
+
+    float elapsed = 0.0f;
+    bool destroyed = false;
     Application application;
     const bool initialized = application.Initialize(window);
     Require(initialized, "Runtime application initializes without an editor UI");
@@ -92,7 +141,16 @@ void TestRunner::RunApplicationUIChecks(Window& window)
     }
     Require(ImGui::GetCurrentContext() == nullptr, "Runtime initialization does not create an ImGui context");
     Require(!application.Initialize(window), "Repeated runtime initialization preserves the device");
-    application.Tick();
+    auto& scene = application.GetWorld().GetScene();
+    auto model = scene.CreateEntity("Moving model");
+    model.AddComponent<Transform>();
+    model.AddComponent<MeshRenderer>();
+    model.AddScript<MoveModel>(application, elapsed, destroyed);
+    auto peer = scene.CreateEntity("Peer model");
+    peer.AddComponent<Transform>().position = { -1.0f, 0.0f, 0.0f };
+    peer.AddComponent<MeshRenderer>();
+    application.Tick(0.25f);
+    Require(elapsed == 0.25f && model.GetComponent<Transform>().localToWorld[3][0] == 0.25f, "Application advances scripts and derived transforms before rendering");
     Require(ImGui::GetCurrentContext() == nullptr, "Runtime renders without an editor UI");
     bool callbackThrew = false;
     try
@@ -111,28 +169,34 @@ void TestRunner::RunApplicationUIChecks(Window& window)
             ui.BeginFrame();
             float rotationDegrees = static_cast<float>(prepared) * 90.0f;
             ui.DrawModelPanel(rotationDegrees);
-            application.SetModelRotationDegrees(rotationDegrees);
+            auto& transform = model.GetComponent<Transform>();
+            transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
+            transform.dirty = true;
             ui.EndFrame();
             ++prepared;
         };
         const auto overlay = [&](GALCommandBuffer& commands)
         {
             ui.GetRenderer()->Render(commands);
+            Require(!model.GetComponent<Transform>().dirty, "UI changes are resolved by TransformSystem before drawing the current frame");
             ++drawn;
         };
         application.GetSwapChain().Resize(0, 0);
-        application.Tick(prepare, overlay);
-        Require(prepared == 0 && drawn == 0, "Skipped acquisition invokes neither editor hook");
+        prepare();
+        application.Tick(0.5f, overlay);
+        Require(prepared == 1 && drawn == 0 && elapsed == 0.75f && model.GetComponent<Transform>().localToWorld[3][0] == 0.75f,
+                "Skipped acquisition still runs input and Scene simulation, but does not render UI");
         application.GetSwapChain().Resize(window.GetWidth(), window.GetHeight());
         for (uint32_t attempt = 0; attempt < 16 && drawn < 4; ++attempt)
         {
             window.PumpEvents();
-            application.Tick(prepare, overlay);
+            prepare();
+            application.Tick(0.125f, overlay);
         }
-        Require(drawn == 4 && prepared == drawn, "Editor hooks run together across runtime frame slots");
+        Require(drawn == 4 && prepared >= drawn + 1 && elapsed == 0.75f + static_cast<float>(prepared - 1) * 0.125f, "Simulation advances on every Tick across skipped frames and ring reuse");
         for (uint32_t attempt = 0; attempt < 16; ++attempt)
         {
-            application.Tick([] { throw std::runtime_error("Frame hook failure probe"); });
+            application.Tick(0.0f, [](GALCommandBuffer&) { throw std::runtime_error("Frame hook failure probe"); });
         }
     }
     catch (const std::runtime_error& exception)
@@ -146,7 +210,13 @@ void TestRunner::RunApplicationUIChecks(Window& window)
     Require(callbackThrew, "Frame hook exceptions propagate across the editor UI lifetime");
     Require(ImGui::GetCurrentContext() == nullptr, "Editor UI unwinds and drains GPU use before runtime destruction");
     application.Shutdown();
+    Require(destroyed, "Runtime shutdown completes Scene lifecycle before releasing the device");
     RequireThrows([&] { application.GetDevice(); }, "Device borrow is rejected after runtime shutdown");
     RequireThrows([&] { application.GetSwapChain(); }, "Swapchain borrow is rejected after runtime shutdown");
+    RequireThrows([&] { application.GetWorld(); }, "Scene borrow is rejected after runtime shutdown");
+    Require(application.Initialize(window), "Application reinitializes after scene and rendering shutdown");
+    Require(application.GetWorld().GetScene().GetRegistry().view<Name>().empty(), "Reinitialization owns a new empty Scene");
+    application.Tick(0.0f);
+    application.Shutdown();
 }
 }

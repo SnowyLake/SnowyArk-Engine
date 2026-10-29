@@ -23,6 +23,7 @@ class Window;
 struct ShaderProbeDir
 {
     std::filesystem::path directory;
+
     /// Deletes only this exclusively created probe directory under Shaders/.
     ~ShaderProbeDir();
 };
@@ -30,12 +31,17 @@ struct ShaderProbeDir
 struct GpuCleanupWait
 {
     GALDevice& device;
+
     /// Drains submitted work before test resources unwind, including on failed checks.
     ~GpuCleanupWait();
 };
 
 class TestRunner
 {
+private:
+    static int s_Failures;
+    static int s_ProbeSerial;
+
 public:
     /// Records a failed check without aborting the remaining tests.
     static void Require(bool condition, const char* name);
@@ -63,15 +69,19 @@ public:
     static void RunOffscreenChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
     static void RunDrawingStateChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
     static void RunResourceReplacementChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
+    static void RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders, RenderPipeline& renderPipeline);
 
     static void RunImageChecks();
     static void RunMeshChecks();
+    static void RunSceneChecks();
+    static void RunSceneRenderChecks();
     static void RunLogChecks();
     static void ResizeTestWindow(Window& window, uint32_t width, uint32_t height);
     static void CheckValidationLayerModule();
 
     /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.
-    template <typename Operation> static void RequireThrows(Operation operation, const char* name)
+    template <typename Operation>
+    static void RequireThrows(Operation operation, const char* name)
     {
         try
         {
@@ -91,9 +101,6 @@ private:
     /// Releases the original GPU fixture before Application creates another swapchain for the same window.
     static void RunGpuResourceChecks(Window& window);
     static void RunApplicationUIChecks(Window& window);
-
-    static int s_Failures;
-    static int s_ProbeSerial;
 };
 
 }

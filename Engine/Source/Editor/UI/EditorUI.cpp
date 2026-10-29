@@ -59,11 +59,11 @@ void EditorUI::EndFrame()
 void EditorUI::DrawModelPanel(float& rotationDegrees)
 {
     ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(320.0f, 110.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Model"))
+    ImGui::SetNextWindowSize(ImVec2(340.0f, 110.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Scene"))
     {
-        ImGui::TextUnformatted("Viking room");
-        ImGui::SliderFloat("Z rotation", &rotationDegrees, 0.0f, 360.0f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::TextUnformatted("Three rooms; side rooms rotate automatically");
+        ImGui::SliderFloat("Center Z rotation", &rotationDegrees, 0.0f, 360.0f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
     }
     ImGui::End();
 }

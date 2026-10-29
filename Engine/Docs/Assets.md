@@ -11,9 +11,9 @@
 
 ## 加载边界
 
-`ImageData`, `MeshData` 和 `ShaderLibrary` 负责 CPU 数据, 不创建 GPU 对象. 上层通过 [GAL](GAL.md) 上传, 同步创建完成后可释放临时 CPU 网格和像素. 当前没有资产缓存, 导入数据库, 材质系统或热重载服务.
+本文说明 CPU 资产加载接口及其与 GPU 数据的对应关系. [ImageData](../Source/Runtime/Image/ImageData.h), [MeshData](../Source/Runtime/Mesh/MeshData.h) 和 [ShaderLibrary](../Source/Runtime/Shader/ShaderLibrary.h) 负责 CPU 数据, 不创建 GPU 对象. 上层通过 [GAL](GAL.md) 上传, 同步创建完成后可释放临时 CPU 网格和像素. 当前没有统一资产缓存, 导入数据库, 材质系统或热重载服务.
 
-文件使用原生 `std::filesystem::path` 和标准流, 支持 Windows Unicode 路径. 文件缺失, 大小非法或读取失败必须显式报错, 不把零填充数据交给解析器. 这与构建工具的中文路径限制是不同边界, 见 [构建与运行](Building.md#编译与测试).
+`ImageData` 和 `MeshData` 接受原生 `std::filesystem::path`, 支持 Windows Unicode 路径. `ShaderLibrary` 接受 `const char*` 相对路径, 当前示例使用 ASCII 文件名, 没有承诺 UTF-8 路径编码. 各加载器在文件缺失, 大小非法或读取失败时报告错误, 不把零填充数据交给解析器. 构建工具另有中文路径限制, 见 [构建与运行](Building.md#编译与测试).
 
 ## 图像
 
@@ -23,29 +23,31 @@
 
 ## 网格
 
-`MeshData::LoadObj` 使用 tinyobjloader 从完整字符串解析, 返回拥有顶点和 UInt32 索引的值对象. 不沿 `mtllib` 打开外部文件, 不导入材质; 非致命解析警告写日志. 输入必须非空且不超过 `INT_MAX` 字节.
+`MeshData::LoadObj` 使用 tinyobjloader 从完整字符串解析, 返回拥有顶点和 `UInt32` 索引的值对象. 不沿 `mtllib` 打开外部文件, 不导入材质; 非致命解析警告写日志. 输入必须非空且不超过 `INT_MAX` 字节.
 
 所有 shape 的三角形合并为一个网格, 保留 winding 和源坐标, 不居中或缩放. 多边形由解析器三角化; 不承诺修复自交/退化面. 点和线不参与绘制, 最终无三角形时失败.
 
 每个角必须有合法位置和 UV 索引, 输出分量必须有限. 导入时将 UV 转为 `(u, 1 - v)`, 与顶部首行像素对应; Shader 不再次翻转. 顶点色固定白色, 不消费法线, 平滑组或材质.
 
-去重按完整输出顶点精确相等, 不做 epsilon 焊接; 相同值的不同源索引可合并, 同位置不同 UV 保留接缝, 正负零保持相等. 输出按首次使用顺序排列, 不依赖哈希表遍历. 数量限制在 UInt32 绘制范围和容器容量内.
+去重按完整输出顶点精确相等, 不做 epsilon 焊接; 相同值的不同源索引可合并, 同位置不同 UV 保留接缝, 正负零保持相等. 输出按首次使用顺序排列, 不依赖哈希表遍历. 数量限制在 `UInt32` 绘制范围和容器容量内.
 
 ## 顶点与矩阵
 
-`MeshVertex` 为 32 字节: `glm::vec3` 位置在偏移 0, `glm::vec3` 颜色在 12, `glm::vec2` UV 在 24. 管线使用 sizeof/offsetof, Shader location 为 0/1/2. 布局由类型旁的静态断言和 CPU 字节测试约束; 添加属性时同步修改管线与 Shader.
+[`MeshVertex`](../Source/Runtime/Mesh/MeshData.h) 为 32 字节: `glm::vec3` 位置在偏移 0, `glm::vec3` 颜色在 12, `glm::vec2` UV 在 24. 管线使用 `sizeof` / `offsetof`, Shader location 为 0/1/2. 布局由类型旁的静态断言和 CPU 字节测试约束; 添加属性时同步修改管线与 Shader.
 
-`RenderTransforms` 属于上层 RenderPipeline. 三个列主序 `glm::mat4` 按 model/view/projection 排列, 16 字节对齐, 总计 192 字节, 偏移 0/64/128. Slang 使用 `column_major` 和 `mul(projection, mul(view, mul(model, position)))`. 编译后 SPIR-V 可表现为转置矩阵配合向量乘法, 不可仅凭 RowMajor 装饰判断 CPU 布局错误; 使用测试中的实际绘制探针验证.
+[`RenderTransforms`](../Source/Runtime/RenderPipeline/RenderTransforms.h) 属于上层 `RenderPipeline`. 三个列主序 `glm::mat4` 按 `model` / `view` / `projection` 排列, 16 字节对齐, 总计 192 字节, 偏移 0/64/128. Slang 使用 `column_major` 和 `mul(projection, mul(view, mul(model, position)))`. 编译后 SPIR-V 可表现为转置矩阵配合向量乘法, 不可仅凭 `RowMajor` 装饰判断 CPU 布局错误; 使用测试中的实际绘制探针验证.
 
-示例采用右手坐标系和 0 到 1 深度范围, 使用 `lookAtRH` / `perspectiveRH_ZO`, 不依赖 GLM 默认配置. 模型视口通过负 height 翻转 Y, 投影矩阵不额外翻转; 全屏合成使用正高度 viewport 与对应 UV. 角度输入为度, 拒绝非有限值和零 extent.
+示例采用右手坐标系和 0 到 1 深度范围, 使用 `lookAtRH` / `perspectiveRH_ZO`, 不依赖 GLM 默认配置. 模型矩阵直接使用 `Scene` 的 `Transform::localToWorld`, 相机暂固定在 `(2, 2, 2)`, 看向原点, Z 轴向上. `RenderTransforms::Create` 拒绝非有限矩阵和零 extent. RenderPipeline 每个成功渲染帧创建一次共享的视图与投影, 随后用 `SetModel` 校验并替换各对象的模型矩阵; 校验失败保留原值. 模型视口通过负 height 翻转 Y, 投影矩阵不额外翻转; 全屏合成使用正高度 viewport 与对应 UV.
 
 ## Shader
 
-`CMake/Shaders.cmake` 从 vcpkg host 工具目录选择 `slangc`, 不搜索系统 SDK/PATH. Shader 显式登记, 以 `MainVertex` / `MainFragment` 为入口编译 SPIR-V; 构建规则同时依赖源文件和编译器文件.
+[`CMake/Shaders.cmake`](../CMake/Shaders.cmake) 从 vcpkg host 工具目录选择 `slangc`, 不搜索系统 SDK 或 `PATH`. Shader 显式登记, 以 `MainVertex` / `MainFragment` 为入口编译 SPIR-V; 构建规则同时依赖源文件和编译器文件.
 
-`ShaderLibrary::Load` 从可执行文件旁读取 SPIR-V, 拒绝缺失, 空, 非 4 字节倍数及超出可表示范围的文件, 失败返回 false. 同路径成功 Load 替换原内容. 管线创建期间借用 SPIR-V; 当前不使用反射, binding, 阶段和实际访问范围由调用方与 Shader 保持一致.
+`ShaderLibrary::Load(relativePath)` 从可执行文件旁的 `Shaders/` 目录读取 SPIR-V, 拒绝缺失, 空, 非 4 字节倍数及超出可表示范围的文件, 打开, 定长或读取失败时返回 `false`. 同路径成功加载会替换原内容.
 
-模型 Shader 使用 set 0 的 MVP Uniform 和 combined texture sampler. 全屏合成通过 `SV_VulkanVertexID` 生成三角形, 无顶点缓冲. 颜色编码和资源状态见 [GAL](GAL.md).
+`GetSpirv(relativePath)` 返回库拥有的 `std::vector<uint32_t>` 的只读引用, 请求未加载的路径时抛异常. 容器引用有效到库销毁; 同路径再次成功加载会替换其内容, 旧的元素指针, `data()` 指针和 span 失效, 需要重新取得. 管线创建期间借用 SPIR-V; 当前不使用反射, binding, 阶段和实际访问范围由调用方与 Shader 保持一致.
+
+模型 Shader 使用 set 0 的 MVP `Uniform` 和 combined texture sampler. 全屏合成通过 `SV_VulkanVertexID` 生成三角形, 无顶点缓冲. 颜色编码和资源状态见 [GAL](GAL.md).
 
 ## 源资产与许可
 

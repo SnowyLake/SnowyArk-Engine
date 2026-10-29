@@ -27,6 +27,7 @@ target_link_libraries(
     SnowyArk
     PUBLIC
         SnowyArkProjectOptions
+        EnTT::EnTT
         glm::glm-header-only
     PRIVATE
         glfw

@@ -13,9 +13,19 @@ namespace SnowyArk
 
 class Window;
 class GALCommandBuffer;
+class World;
 
 class Application
 {
+private:
+    Window* m_Window = nullptr;
+    std::unique_ptr<GALDevice> m_Device;
+    std::unique_ptr<GALSwapChain> m_SwapChain;
+    ShaderLibrary m_ShaderLibrary;
+    RenderPipeline m_RenderPipeline;
+    std::unique_ptr<World> m_World;
+    bool m_ShuttingDown = false;
+
 public:
     Application();
     Application(const Application&) = delete;
@@ -24,34 +34,29 @@ public:
     /// Releases runtime resources. Cleanup waits that fail are logged and do not escape the destructor.
     ~Application() noexcept;
 
-    /// Creates the device, swapchain, shaders and textured model pipeline. `window` must remain alive until Shutdown or destruction.
+    /// Creates a World with one empty Scene, device, swapchain, shaders and model pipeline. `window` must remain alive until Shutdown or destruction.
     /// Returns false without changing existing objects if a window, device, or swapchain is already held. Other failures call Shutdown; unrecoverable GPU errors throw.
     [[nodiscard]] bool Initialize(Window& window);
 
-    /// Advances one runtime frame. Does not wait for window events.
-    /// Skips rendering when the window is not drawable or BeginFrame returns null. May wait on an in-flight GPU fence or block in acquire.
-    /// Both hooks run synchronously only after successful acquisition and are not retained.
+    /// Advances the World before acquiring a render frame. Apply input and editor changes before Tick; deltaTime must be finite and nonnegative.
+    /// A nondrawable window or skipped acquire only skips rendering; the caller owns event handling and simulation pause policy.
+    /// The overlay runs synchronously and is not retained. Acquisition may wait on a GPU fence or image availability.
     /// drawOverlay runs last inside the final color-only swapchain pass; its command buffer must not escape this call.
-    /// A hook exception requires Shutdown before another Tick, because the acquired frame will not be submitted.
-    void Tick(const std::function<void()>& beforeRender = {}, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
+    /// An exception requires Shutdown before another Tick; an acquired frame has no rollback path.
+    void Tick(float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
+
+    /// Releases runtime GPU and subsystem resources without throwing. A failed GPU wait is logged and remaining objects are still released.
+    /// Call after extensions release device borrows, outside Tick hooks and running World updates. Recursive shutdown calls are ignored.
+    void Shutdown() noexcept;
 
     /// Borrowed while initialized, until Shutdown or destruction. Extensions must release GPU resources before this device is shut down.
     GALDevice& GetDevice();
+
     /// Borrowed while initialized, until Shutdown or destruction; image-specific state still expires on recreation.
     GALSwapChain& GetSwapChain();
 
-    void SetModelRotationDegrees(float rotationDegrees);
-
-    /// Releases runtime GPU and subsystem resources without throwing. A failed GPU wait is logged and remaining objects are still released.
-    void Shutdown() noexcept;
-
-private:
-    Window* m_Window = nullptr;
-    std::unique_ptr<GALDevice> m_Device;
-    std::unique_ptr<GALSwapChain> m_SwapChain;
-    ShaderLibrary m_ShaderLibrary;
-    RenderPipeline m_RenderPipeline;
-    float m_ModelRotationDegrees = 0.0f;
+    /// Borrowed until Shutdown or destruction. Reinitialization creates a new World and Scene; old Entity handles must not be reused.
+    World& GetWorld();
 };
 
 }

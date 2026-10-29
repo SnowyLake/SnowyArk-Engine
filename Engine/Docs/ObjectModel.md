@@ -1,0 +1,225 @@
+# 场景与对象模型
+
+## 目录
+
+- [范围与职责](#范围与职责)
+- [对象与组件](#对象与组件)
+- [句柄与引用有效期](#句柄与引用有效期)
+- [生命周期状态转移](#生命周期状态转移)
+- [API 与结构修改时机](#api-与结构修改时机)
+- [系统调度](#系统调度)
+- [渲染接入](#渲染接入)
+- [故障与场景关闭](#故障与场景关闭)
+- [使用示例](#使用示例)
+- [验证与后续扩展](#验证与后续扩展)
+
+## 范围与职责
+
+本文面向编写场景, 脚本和系统的开发者. 对象模块位于 [Runtime/Scene](../Source/Runtime/Scene/), 使用 EnTT 保存实体和数据组件, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统和 `ScriptSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 此模块只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
+
+当前实现支持单线程 World 更新, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. 公共数据包括 `Name`, `Transform` 和 `MeshRenderer` 标签. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示, 尚未实现场景文件, Inspector 或网格/材质资产引用. 整体状态见 [当前范围](Architecture.md#当前范围).
+
+| 类型 | 职责 |
+| --- | --- |
+| [World](../Source/Runtime/Scene/World.h) | 拥有唯一 Scene, ScriptSystem 和用户系统列表; 管理注册, 帧阶段, 故障与关闭 |
+| [Scene](../Source/Runtime/Scene/Scene.h) | 拥有 registry, 实体和待提交操作; 结构修改检查委托所属 World |
+| [Entity](../Source/Runtime/Scene/Entity.h) | 保存 `entt::entity` 与借用的 `Scene*`, 提供组件和脚本 API |
+| 数据组件 | 保存状态, 由 `System` 批量处理, 不拥有 `Update` 生命周期 |
+| [ScriptComponent](../Source/Runtime/Scene/ScriptComponent.h) | 提供对象局部行为和生命周期回调; 不自行注册全局更新 |
+| `ScriptContainer` | `Scene` 私有维护的 registry 组件, 独占脚本实例 |
+| `ScriptSystem` | 脚本快照, 初始化, 启停通知, 更新和销毁 |
+| `TransformSystem` | 无状态地处理 Scene, 在删除清理后根据标脏的局部 TRS 重建矩阵 |
+
+数据组件是批处理路径, 脚本是对象局部逻辑的使用入口. 两者共享 `Scene` 数据, 由 `World` 统一调度. 脚本仍使用独立分配和虚函数调用, 不承诺与紧凑数据遍历相同的性能.
+
+进程内同一时刻只允许一个存活的 `World`, 关闭后也须等其析构才能创建下一个. 这是单线程运行时约束, 不提供并发构造保证或全局访问入口. `Scene` 只能由 `World` 构造和销毁, 通过 `World::GetScene()` 借用; 当前不能替换或单独卸载. `World` 承担运行时调度, 不作为序列化单位; `Scene` 是未来场景持久化的边界, 多场景与序列化尚未实现.
+
+## 对象与组件
+
+`CreateEntity` 默认建立 `Name`, `EntityState` 和 `ScriptContainer`. `Transform` 按需添加, 非空间对象不必拥有它. `Entity` 不持有组件或脚本数组, 也不拥有 `Update`.
+
+公共数据组件使用 `AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 和 `RemoveComponent`. 重复添加组件报错, 移除不存在的组件无操作. `Name` 可以修改内容, 不允许通过 `Entity` API 增删. `EntityState` 与 `ScriptContainer` 不通过普通组件 API 暴露.
+
+EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存在性查询, view 查询和移除; `AddComponent<Tag>` 返回 `void`, `GetComponent` / `TryGetComponent` 不适用于这种标签. 具有实例存储的普通组件仍返回引用或指针.
+
+`Transform` 使用 GLM 的位置, 四元数和缩放, 默认值为零位置, 单位旋转和单位缩放. 修改这些字段后设置 `dirty = true`. `localToWorld` 是派生缓存, 由 `TransformSystem` 在所有 `LateUpdate` 和本批删除清理之后更新. `World::Update` 正常返回且 World 未关闭时, 矩阵反映本帧已标脏的 TRS 修改, 包括删除回调对存活对象的修改. 回调内应读取当前 TRS, 不保证 `localToWorld` 已反映本帧修改; 清理期间请求关闭时跳过矩阵更新. 首版没有父子层级. 数学约定沿用 [顶点与矩阵](Assets.md#顶点与矩阵).
+
+脚本通过 `AddScript<T>`, `GetScript<T>`, `HasScript<T>` 和 `RemoveScript<T>` 操作. 每个 `Entity` 只允许一个相同具体类型的实例, 查询使用精确类型匹配, 不匹配派生类型. 待销毁实例仍占用该类型直到清理结束, 防止新旧实例混淆. 查询会立即隐藏待销毁的脚本及待销毁 `Entity` 上的全部脚本.
+
+脚本状态和 `ScriptId` 保存在实例上; 容器条目只保存具体类型和 `unique_ptr`. `ScriptId` 在一个 `Scene` 内递增且不复用, 不作为持久化 ID. 这样脚本容器移动或扩容时不需要另行同步状态. 构造函数执行时尚未绑定 `Entity`, 只适合初始化自身字段; `SetEnabled` 可以用于设置初始启用状态.
+
+`SetActive` 修改 `Entity` 的期望启用状态. 首版 `activeInHierarchy` 等于未待销毁对象的 `activeSelf`, 不表达尚未实现的父子关系. 用户玩法系统和渲染提取通过 `Scene::IsActive(handle)` 过滤 inactive 与 pending destroy 对象. `TransformSystem` 仍更新 inactive 对象的脏矩阵, 清理系统也不按 active 过滤.
+
+## 句柄与引用有效期
+
+| 返回值或身份 | 有效期与失效条件 |
+| --- | --- |
+| `Entity` | 借用 `Scene`; 所属 `World` 和 `Scene` 均禁止复制和移动, 必须在 `Entity` 的任何使用期间保持存活 |
+| `Entity::IsValid` | 只检查仍存活的所属 `Scene` 中实体的完整 ID/版本. 默认 `Entity` 和已清理实体返回 `false`; 不能对已经析构的 `Scene` 执行此检查 |
+| pending destroy `Entity` | `IsValid` 暂时为 `true`, `IsPendingDestroy` 为 `true`, 不再参与脚本和玩法更新; 普通数据在实际清理前仍可读取 |
+| 数据组件的 `T&` / `T*` | 移除自身组件后失效; 默认存储删除其他组件, 排序或 owning group 重排也可能移动它. 结构修改后重新查询, 不跨帧缓存为默认使用方式 |
+| 脚本的 `T&` / `T*` | `unique_ptr` 保证容器增长不搬动脚本本体. 实际脚本清理, `Entity` 清理或 `World` 关闭后失效 |
+| 用户 `System` 引用 | 成功注册后到 `World` 关闭释放系统为止 |
+| registry / view | 受 `Scene` 生存期和 EnTT 的迭代规则约束. 不跨结构提交点或回调保存 view/容器迭代器 |
+
+`Scene::DestroyEntity` 检查 `Entity` 的 `Scene` 身份, 再检查完整实体 ID. 不用另一个 registry 对同值 ID 的 `valid` 结果判断对象归属. `System` 可以通过 `Scene::GetEntity(handle)` 将本 `Scene` 的 view 返回值包装为 `Entity`; 原始 ID 不携带 `Scene` 身份, 此入口不能接受其他 registry 的 ID. `World::Shutdown` 清空实体但保留 `Scene` 存储, 因而 `World` 尚未析构时, 旧 `Entity::IsValid` 返回 `false`. `World` 析构后不能再使用这些借用.
+
+EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除和重排的保证. 当前没有为 `Transform` 开启特殊稳定存储. 参见 [EnTT 指针稳定性](https://github.com/skypjack/entt/wiki/Entity-Component-System#pointer-stability).
+
+## 生命周期状态转移
+
+每次 `World::Update` 先提交本批结构修改, 再由 `ScriptSystem` 收集已有脚本实例的快照并运行生命周期回调. 结构提交操作中添加的脚本会进入本次快照; 快照收集后, 在初始化或更新回调中添加的脚本可以立即查询和配置, 从下一次 `Update` 开始进入快照. 快照只借用实例地址, 不保存脚本容器的迭代器或条目引用.
+
+实例分别记录用户请求的 `enabled`, 已尝试 `Awake`, 已送达启用通知, 已尝试 `Start`, pending destroy 和已尝试 `OnDestroy`. 尝试标记在调用用户代码前设置, 因而回调抛异常后不会在关闭阶段重试该初始化或销毁回调.
+
+| 状态与输入 | 固定阶段的处理 | 后续状态 |
+| --- | --- | --- |
+| 新脚本, `Entity` 未待销毁 | 初始化阶段调用一次 `Awake`, 即使 `Entity` inactive 或脚本 disabled | 已 `Awake` |
+| 已 `Awake`, 启用目标为 `true`, 尚未送达启用通知 | 先记录已启用, 再调用 `OnEnable` | 已启用, 等待首次 `Start` 或继续运行 |
+| 已启用, 启用目标为 `false` | 先清除已启用标记, 再调用 `OnDisable` | 已停用, 保留 `Start` 是否发生的记录 |
+| 已启用且当前仍允许运行, 尚未 `Start` | 先记录已 `Start`, 再调用 `Start` | 已 `Start` |
+| 已 `Start`, 已送达启用通知, 当前仍启用, 无删除或关闭请求 | 调用本阶段 `Update` 或 `LateUpdate` | 状态不变 |
+| 请求禁用或 `Entity` inactive | 后续 `Update`/`LateUpdate` 立即跳过; 下一次启停对账送达相应通知 | 等待对账 |
+| 已 `Start` 的停用脚本请求启用 | 等待启停对账完成 `OnEnable` 后才能更新 | 不重复 `Start` |
+| `RemoveScript` 或 `DestroyEntity` | 立即阻止后续更新, 固定清理阶段处理 | pending destroy |
+| 清理已启用脚本 | `OnDisable`, 然后 `OnDestroy`, 各自独立捕获异常 | 已销毁, 随后释放实例 |
+| 清理未启用或从未 `Awake` 的脚本 | 只调用 `OnDestroy` | 已销毁, 随后释放实例 |
+
+所有本帧可执行的 `Awake` 完成后, 捕获一次启停目标, 然后处理启停通知和 `Start`. 目标由 `Entity` active, 脚本 enabled 和删除状态共同决定. 捕获前反复启停合并为最终值, 不保证每次 setter 调用产生一条通知.
+
+启停通知回调中产生的变化不重新计算本批目标. 例如本批目标为 enabled, 另一个 `OnEnable` 回调又请求禁用它, 本批仍可送达已经捕获的 `OnEnable`, 但当前 disabled 会阻止 `Start`/`Update`, 下一帧再送达 `OnDisable`. 删除请求优先, 尚未执行的初始化通知直接跳过, 由清理阶段完成必要的停用和销毁. 这种有限批次避免 `OnEnable`/`OnDisable` 相互调用时递归追赶状态.
+
+每次 `Update`/`LateUpdate` 前都重新检查当前期望状态, 已送达启用通知, `Start` 标记及 `Entity`/脚本删除状态. 同实体脚本 A 禁用 `Entity` 后, 后续脚本 B 不会继续更新. 不承诺不同 `Entity` 的脚本执行先后; 有顺序依赖的批量逻辑应放进明确调度的 `System`.
+
+帧末清理开始时一次性捕获待删除脚本和实体. 清理回调中新请求删除的其他对象留到下一次清理, 不循环清空. 所有本批脚本回调结束后才释放实例和对应实体数据, 使 `OnDestroy` 可以读取本批尚未移除的组件.
+
+## API 与结构修改时机
+
+空闲期指 `World` 没有执行 `Update` 或回调. 结构提交期指下一次 `Update` 开头执行 `QueueStructuralChange` 中已排队的一批操作. 操作内部追加的请求留到下一次 `Update`. 下表的初始化回调指脚本初始化; 用户系统的 `OnCreate` 规则单独列在表后.
+
+| API / 操作 | 空闲期 | `System` / 脚本更新与初始化回调 | 帧末清理回调 | `World` 关闭回调 |
+| --- | --- | --- | --- | --- |
+| 查询 `Entity`, 组件和 World 系统 | 允许 | 允许 | 数据保留到本批回调结束 | 数据和系统保留到对应关闭阶段 |
+| 修改已有公共数据字段 | 允许 | 允许, 由调用方遵守组件约定 | 可修改尚未释放的数据; 存活对象的标脏 TRS 在清理后更新派生矩阵 | 可访问尚未释放数据 |
+| `CreateEntity` / `AddComponent` / `RemoveComponent` | 立即执行 | 直接调用报错; 使用 `QueueStructuralChange` | 报错 | 报错 |
+| `QueueStructuralChange` | 下次 `Update` 提交 | 下次 `Update` 提交 | 报错 | 报错 |
+| `AddScript` | 立即拥有实例, 下次 `Update` 初始化 | 立即拥有实例, 下一帧初始化 | 报错 | 报错 |
+| `RemoveScript` / `DestroyEntity` | 标记待销毁 | 标记待销毁, 立即阻止后续更新 | 标记, 后续清理批次处理 | 报错 |
+| `SetActive` / `SetEnabled` | 修改期望状态 | 修改期望状态, 不同步递归调用生命周期 | 可修改仍存活且未待销毁对象的期望状态 | 报错 |
+| `World::AddSystem` | 仅首帧前允许 | 报错 | 报错 | 报错 |
+| `World::Update` | 允许, `deltaTime` 以秒计, 须有限且非负 | 禁止重入 | 禁止重入 | 报错 |
+| `World::Shutdown` | 立即关闭, 可重复调用 | 请求关闭, 外层操作到安全边界后执行 | 请求关闭, 本批清理结束后执行 | 重复调用无操作 |
+
+结构提交操作可以直接创建实体, 增删数据组件和添加脚本, 新脚本在本次 `Update` 初始化. `System::OnCreate` 同样允许建立初始实体/组件和添加脚本, 这些脚本在随后首次 `Update` 初始化; 此回调中禁止递归注册系统或调用 `Update`.
+
+待销毁 `Entity` 不能新增脚本, 增删数据组件或改变启用状态; 这些错误使用项目的异常路径报告.
+
+`QueueStructuralChange` 使用拥有回调的有限队列, 不是异步线程. 被捕获的对象必须存活到提交时, `Entity` 捕获也必须在执行时检查 `IsValid` 和 pending destroy. 当前不提供操作失败回滚, 一个操作抛异常会使 `World` 进入 `Faulted`, 其余操作不再执行.
+
+可写 `GetRegistry` 是高级入口, 用于 EnTT view 和普通组件数据访问. 不能直接 destroy/clear 实体, 增删 `Scene` 内部组件, 或修改内部生命周期状态. 数据组件结构变化仍须遵守上表; `Entity` API 的检查不能保护绕过它的原始 registry 操作. EnTT 本身只对部分迭代中增删提供保证, 见 [迭代修改限制](https://github.com/skypjack/entt/wiki/Entity-Component-System#what-is-allowed-and-what-is-not).
+
+## 系统调度
+
+`World` 每次 `Update` 执行下列固定顺序:
+
+```text
+提交本批结构修改
+ScriptSystem: 收集快照, Awake, 启停对账, Start
+用户 PreUpdate systems
+ScriptSystem.Update
+用户 Update systems
+ScriptSystem.LateUpdate
+用户 LateUpdate systems
+ScriptSystem: 帧末删除清理
+有关闭请求时完成 Shutdown, 否则由 TransformSystem 更新剩余实体的脏矩阵
+```
+
+用户系统由 World 的单一列表保存, 同一阶段按注册顺序执行, 关闭时按整体注册逆序执行. `World::AddSystem<T>(phase, args...)` 在首帧前注册, 默认阶段为 `Update`; 同一具体类型只允许一个实例. `ScriptSystem` 和 `TransformSystem` 不继承用户 `System` 接口, 由 World 在固定阶段调用; 前者保存生命周期快照, 后者通过静态入口处理 Scene. 所有脚本生命周期都由 `ScriptSystem` 调用, World 组织阶段.
+
+`OnCreate` 成功后系统才加入 World 的系统列表并可由 `GetSystem` 查询. `OnCreate` 可以查询先前已注册的系统, 不能查询尚未发布的自身. 失败时该实例由 RAII 释放, 不调用它的 `OnDestroy`, `World` 进入 `Faulted`; 不承诺回滚它已经修改的场景数据. 已成功注册的系统仍会正常关闭.
+
+`World::Update` 不调用 `BeginFrame`, 不等待 GPU, 不依赖窗口是否可呈现. `Application` 先推进场景, 再尝试取得渲染帧; 只有每槽 GPU 数据更新发生在成功 `BeginFrame` 后. 暂停与回调时序见 [应用与帧流程](Architecture.md#应用与帧流程). 固定时间步, 物理阶段和任务并行尚未实现.
+
+脚本快照和删除批次容器复用容量, 对象数量增加时可能扩容. 本批没有待删除脚本时跳过脚本容器的压缩扫描, 仍照常回收待删除实体并清空快照. 新脚本实例和排队操作按请求分配, 没有新增逐帧 GPU 等待或 GPU 资源重建. 当前未测量对象模型的性能上限.
+
+## 渲染接入
+
+实体同时拥有 `MeshRenderer` 和 `Transform` 才参与模型绘制. `MeshRenderer` 当前是空标签, 所有标记对象共用 `RenderPipeline` 加载的 Viking room 网格, 纹理和管线, 不拥有 GPU 对象. 只有 `Transform` 的实体, 没有 `Transform` 的标签实体, inactive 或 pending destroy 对象均不绘制. 多资产和材质支持接入时再为它增加明确的资产引用.
+
+`RenderPipeline::Render` 接收所属 `World` 已完成 `Update` 的 `Scene`, 将符合条件的 `localToWorld` 复制到复用容量的矩阵数组, 不保存 `Entity` 或组件指针. 组件字段变更后须先标脏并完成 `World::Update`, 再进入渲染. 每个对象使用完整的平移, 旋转和缩放矩阵; 视图与投影暂时使用固定相机, 详见 [顶点与矩阵](Assets.md#顶点与矩阵).
+
+每个在途帧槽保存独立的对象 `Uniform` 和不可变资源集合. 槽内按本帧绘制序号复用绑定, 不以 `Entity` ID 建立长期映射. `BeginFrame` 保证当前槽的 GPU 使用已完成, 因而可以改写该槽的 `Uniform`. 每个 draw 使用不同的 `Uniform`, 不会因后一次写入覆盖前一次尚未执行的绘制.
+
+对象数量超过某槽历史最大值时, 只为该槽追加 `Uniform` 和资源集合; 对象减少时保留容量直到管线关闭. 矩阵数组同样复用容量. 这些扩容会分配内存或 GPU 资源, 稳定数量下不重新创建每对象绑定, 不增加全设备等待. 窗口尺寸变化仍只重建已完成槽的颜色/深度目标和合成集合. 空场景照常清除并合成背景, 不保留上一帧对象残影.
+
+## 故障与场景关闭
+
+普通 `Awake`, `OnEnable`, `OnDisable`, `Start`, `Update`, `LateUpdate`, 用户 `System` 更新或结构提交抛异常时, `World` 标为 `Faulted` 并传播异常. 不继续执行该帧, 不允许再 `Update`, 不重试失败的生命周期. 调用方完成诊断后调用 `World::Shutdown`, World 析构也会执行该清理. 参数校验在进入 `Update` 前失败时不改变 `World` 状态.
+
+`World::Shutdown` 幂等且不抛异常. 回调内调用它只设置关闭请求, 立即阻止后续系统和脚本更新, 在外层 `Update` 正常返回前完成关闭. 若回调请求关闭后又抛异常, 仍按 `Faulted` 路径传播, 由调用方在栈展开后调用 `Shutdown`. `OnCreate` 内请求关闭时, 成功初始化的系统会先发布再关闭, `AddSystem` 报错, 不返回已释放对象的引用. 调用者仍须保证不会在回调中直接析构正在执行的 `World`.
+
+关闭顺序如下:
+
+1. 进入 `Closing`, 拒绝新增实体/脚本/系统, 拒绝状态和结构修改, 不再执行排队操作.
+2. `ScriptSystem` 对剩余实例执行必要的 `OnDisable` 和一次 `OnDestroy`. 每个回调独立捕获异常并向 stderr 诊断, 继续处理其他实例.
+3. 释放全部脚本实例. 此时普通组件和用户系统仍在.
+4. 用户系统按注册逆序执行 `OnDestroy`, 每个回调独立捕获异常; 再释放系统实例.
+5. 丢弃未提交操作, 清空 registry, 进入 `Closed`.
+
+脚本 `OnDestroy` 可以读取尚未释放的数据组件和用户系统. 用户 `System::OnDestroy` 可以读取数据组件; 不应依赖已经执行过关闭回调的系统仍有可用资源. 脚本和系统的 C++ 析构函数只负责不抛异常的资源释放, 不用析构函数重新触发生命周期或请求场景修改.
+
+对象模块不拥有 GPU 资源. 当前渲染集成由 `RenderPipeline` 管理资源, 仍须遵守 [GAL 资源生命周期](GAL.md#帧与生命周期), 不能以 `Entity` 已删除代替 GPU 已完成使用.
+
+## 使用示例
+
+以下为 C++ 代码片段, 需要包含 `<glm/gtc/quaternion.hpp>`, `<Runtime/Scene/World.h>`, `<Runtime/Scene/ScriptComponent.h>` 和 `<Runtime/Scene/Transform.h>`, 并放在 `SnowyArk` 命名空间内. 项目 include 路径与链接依赖由 `SnowyArk` target 提供.
+
+先定义脚本类. 它只访问当前回调取得的 `Transform`, 不缓存跨结构修改的组件指针:
+
+```cpp
+class RotateSelf : public ScriptComponent
+{
+public:
+    void Update(const float deltaTime) override
+    {
+        if (auto* transform = GetEntity().TryGetComponent<Transform>())
+        {
+            transform->rotation *= glm::angleAxis(glm::radians(90.0f) * deltaTime, glm::vec3(0.0f, 1.0f, 0.0f));
+            transform->dirty = true;
+        }
+    }
+};
+```
+
+在函数体内创建 World, 取得其唯一场景并推进一次更新:
+
+```cpp
+World world;
+auto& scene = world.GetScene();
+auto entity = scene.CreateEntity("Rotator");
+entity.AddComponent<Transform>();
+entity.AddScript<RotateSelf>();
+world.Update(1.0f / 60.0f);
+world.Shutdown();
+```
+
+下面是另一段调用片段, 假设 `scene` 引用一个所属 World 仍存活且未关闭的场景, `RotateSelf` 使用上面的定义. 在更新回调中生成对象时, 将创建和组件配置放进同一个结构操作, 不让其他系统看到配置了一半的对象:
+
+```cpp
+scene.QueueStructuralChange([](Scene& target)
+{
+    auto spawned = target.CreateEntity("Spawned");
+    spawned.AddComponent<Transform>();
+    spawned.AddScript<RotateSelf>();
+});
+```
+
+该操作在下一次 `World::Update` 开头执行, 新脚本随后进入同次更新的初始化阶段. 示例仅演示 CPU 对象生命周期, 没有添加 `MeshRenderer`, 不会产生模型绘制. 完整的应用与渲染接入见 [EditorApplication](../Source/Editor/EditorApplication.cpp).
+
+批处理 `System` 的 `OnCreate`, `Update` 和 `OnDestroy` 均接收 `World&`, 通过 `world.GetScene()` 取得场景, 再使用 registry view, 并对受 active 控制的玩法逻辑调用 `scene.IsActive(handle)`. 不要求所有系统都过滤 inactive; 数据派生与清理按各自职责处理.
+
+## 验证与后续扩展
+
+[SceneChecks.cpp](../Tests/Scene/SceneChecks.cpp) 覆盖 World 唯一性与所有权, 生命周期, 结构修改, 句柄, 系统阶段和异常关闭; [SceneRenderChecks.cpp](../Tests/Scene/SceneRenderChecks.cpp) 验证渲染提取和矩阵快照, 两者都在 CPU 路径运行. `Application` 集成与实际管线像素探针的覆盖范围见 [测试与验证](Testing.md).
+
+后续持久化需要稳定的实体和资产身份, 脚本/组件类型注册, 字段规则及引用恢复, 不把当前 EnTT ID, `ScriptId`, RTTI 名字或地址直接写成长期文件契约. 层级树需要补父子关系, 环检测, 删除和 active 传播规则; 编辑态脚本需要独立的执行策略. 这些能力尚未实现, 不由当前接口名称推断为已支持.

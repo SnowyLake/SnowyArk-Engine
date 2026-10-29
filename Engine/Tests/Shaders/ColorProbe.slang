@@ -26,7 +26,10 @@ VertexOutput MainVertex(uint vertexId : SV_VulkanVertexID)
 float4 MainFragment(VertexOutput input) : SV_Target
 {
     float4 color = _Texture.Sample(input.uv);
-    if (any(abs(color - _Expected.value) > 0.01))
+    // Negative expected alpha selects pixels that differ from the expected color.
+    float4 expected = float4(_Expected.value.rgb, abs(_Expected.value.a));
+    bool matches = all(abs(color - expected) <= 0.01);
+    if (matches != (_Expected.value.a >= 0.0))
     {
         discard;
     }

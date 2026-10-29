@@ -1,0 +1,199 @@
+#include <Runtime/Scene/Scene.h>
+
+#include <string>
+#include <utility>
+
+#include <Runtime/Core/Log.h>
+#include <Runtime/Scene/EntityState.h>
+#include <Runtime/Scene/Name.h>
+#include <Runtime/Scene/ScriptContainer.h>
+#include <Runtime/Scene/World.h>
+
+namespace SnowyArk
+{
+
+Scene::Scene(World& world)
+    : m_World(world)
+{
+}
+
+Entity Scene::CreateEntity(const std::string_view name)
+{
+    RequireStructuralPhase();
+    const auto handle = m_Registry.create();
+    try
+    {
+        m_Registry.emplace<Name>(handle, std::string(name));
+        m_Registry.emplace<EntityState>(handle);
+        m_Registry.emplace<ScriptContainer>(handle);
+    }
+    catch (...)
+    {
+        m_Registry.destroy(handle);
+        throw;
+    }
+    return Entity(handle, *this);
+}
+
+Entity Scene::GetEntity(const entt::entity handle)
+{
+    const Entity entity(handle, *this);
+    RequireEntity(entity);
+    return entity;
+}
+
+void Scene::DestroyEntity(const Entity entity)
+{
+    RequireMutable();
+    RequireEntity(entity);
+    m_Registry.get<EntityState>(entity.GetHandle()).m_PendingDestroy = true;
+}
+
+bool Scene::IsValid(const Entity entity) const
+{
+    return entity.GetScene() == this && m_Registry.valid(entity.GetHandle());
+}
+
+bool Scene::IsActive(const entt::entity handle) const
+{
+    if (!m_Registry.valid(handle))
+    {
+        return false;
+    }
+    const auto& state = m_Registry.get<EntityState>(handle);
+    return state.m_ActiveSelf && !state.m_PendingDestroy;
+}
+
+World& Scene::GetWorld()
+{
+    return m_World;
+}
+
+const World& Scene::GetWorld() const
+{
+    return m_World;
+}
+
+void Scene::QueueStructuralChange(std::function<void(Scene&)> change)
+{
+    RequireMutable();
+    if (m_World.m_Phase == World::Phase::Cleanup || !change)
+    {
+        Log::Fatal("Structural changes require a nonempty callback outside cleanup.");
+    }
+    m_QueuedChanges.push_back(std::move(change));
+}
+
+void Scene::CommitStructuralChanges()
+{
+    auto changes = std::move(m_QueuedChanges);
+    m_QueuedChanges.clear();
+    for (auto& change : changes)
+    {
+        if (m_World.m_ShutdownRequested)
+        {
+            break;
+        }
+        change(*this);
+    }
+}
+
+void Scene::Clear() noexcept
+{
+    m_QueuedChanges.clear();
+    m_Registry.clear();
+}
+
+void Scene::RequireMutable() const
+{
+    m_World.RequireMutable();
+}
+
+void Scene::RequireEntity(const Entity entity) const
+{
+    if (!IsValid(entity))
+    {
+        Log::Fatal("Entity is invalid or belongs to another Scene.");
+    }
+}
+
+void Scene::RequireStructuralChange(const Entity entity) const
+{
+    RequireEntity(entity);
+    RequireStructuralPhase();
+    if (IsPendingDestroy(entity))
+    {
+        Log::Fatal("Cannot modify the structure of an entity pending destruction.");
+    }
+}
+
+void Scene::RequireStructuralPhase() const
+{
+    m_World.RequireStructuralPhase();
+}
+
+void Scene::SetActive(const Entity entity, const bool active)
+{
+    RequireMutable();
+    RequireEntity(entity);
+    if (IsPendingDestroy(entity))
+    {
+        Log::Fatal("Cannot activate an entity pending destruction.");
+    }
+    m_Registry.get<EntityState>(entity.GetHandle()).m_ActiveSelf = active;
+}
+
+bool Scene::IsPendingDestroy(const Entity entity) const
+{
+    return m_Registry.get<EntityState>(entity.GetHandle()).m_PendingDestroy;
+}
+
+void Scene::AddScript(const Entity entity, std::unique_ptr<ScriptComponent> instance, const std::type_index type)
+{
+    RequireMutable();
+    RequireEntity(entity);
+    if (m_World.m_Phase == World::Phase::Cleanup || IsPendingDestroy(entity))
+    {
+        Log::Fatal("Cannot add scripts during cleanup or to an entity pending destruction.");
+    }
+    auto& scripts = m_Registry.get<ScriptContainer>(entity.GetHandle()).m_Scripts;
+    for (const auto& entry : scripts)
+    {
+        if (entry.type == type)
+        {
+            Log::Fatal("Entity already has this exact script type, possibly pending destruction.");
+        }
+    }
+    instance->m_Entity = entity;
+    instance->m_Id = m_NextScriptId++;
+    scripts.push_back({ type, std::move(instance) });
+}
+
+ScriptComponent* Scene::FindScript(const Entity entity, const std::type_index type) const
+{
+    if (IsPendingDestroy(entity))
+    {
+        return nullptr;
+    }
+    const auto& scripts = m_Registry.get<ScriptContainer>(entity.GetHandle()).m_Scripts;
+    for (const auto& entry : scripts)
+    {
+        if (entry.type == type && !entry.instance->m_PendingDestroy)
+        {
+            return entry.instance.get();
+        }
+    }
+    return nullptr;
+}
+
+void Scene::RemoveScript(const Entity entity, const std::type_index type)
+{
+    RequireMutable();
+    RequireEntity(entity);
+    if (auto* script = FindScript(entity, type))
+    {
+        script->m_PendingDestroy = true;
+    }
+}
+
+}

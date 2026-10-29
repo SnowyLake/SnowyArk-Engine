@@ -1,0 +1,88 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <typeindex>
+#include <vector>
+
+#include <entt/entity/registry.hpp>
+
+#include <Runtime/Scene/Entity.h>
+
+namespace SnowyArk
+{
+
+class World;
+
+/// World-owned object storage. Its fixed address must outlive every Entity and script reference.
+class Scene
+{
+    friend class World;
+    friend class Entity;
+    friend class ScriptComponent;
+    friend class ScriptSystem;
+
+private:
+    World& m_World;
+    entt::registry m_Registry;
+    std::vector<std::function<void(Scene&)>> m_QueuedChanges;
+    std::uint64_t m_NextScriptId = 1;
+
+public:
+    Scene(const Scene&) = delete;
+    Scene(Scene&&) = delete;
+    Scene& operator=(const Scene&) = delete;
+    Scene& operator=(Scene&&) = delete;
+
+private:
+    explicit Scene(World& world);
+    ~Scene() = default;
+
+public:
+    /// Creates Name and internal state/script storage. Transform is opt-in.
+    Entity CreateEntity(std::string_view name = {});
+
+    /// Wraps a live ID from this Scene's registry; IDs from other registries must never be passed here.
+    Entity GetEntity(entt::entity handle);
+
+    /// Immediately marks the entity pending; scripts stop running, but components remain readable until cleanup.
+    void DestroyEntity(Entity entity);
+    bool IsValid(Entity entity) const;
+    bool IsActive(entt::entity handle) const;
+
+    /// The owning World remains alive throughout this Scene's lifetime.
+    World& GetWorld();
+    const World& GetWorld() const;
+
+    /// Advanced access: queries and data writes are allowed. Never mutate Scene-owned components or destroy entities through this registry.
+    /// Structural operations must obey the World's idle/commit boundary; views and references must not cross that boundary.
+    entt::registry& GetRegistry()
+    {
+        return m_Registry;
+    }
+
+    const entt::registry& GetRegistry() const
+    {
+        return m_Registry;
+    }
+
+    /// Runs once at the start of the next World::Update. Requests queued by a request wait for another Update. Captures must remain valid until then.
+    void QueueStructuralChange(std::function<void(Scene&)> change);
+
+private:
+    void CommitStructuralChanges();
+    void Clear() noexcept;
+    void RequireMutable() const;
+    void RequireEntity(Entity entity) const;
+    void RequireStructuralChange(Entity entity) const;
+    void RequireStructuralPhase() const;
+    void SetActive(Entity entity, bool active);
+    bool IsPendingDestroy(Entity entity) const;
+    void AddScript(Entity entity, std::unique_ptr<ScriptComponent> instance, std::type_index type);
+    ScriptComponent* FindScript(Entity entity, std::type_index type) const;
+    void RemoveScript(Entity entity, std::type_index type);
+};
+
+}

@@ -1,28 +1,21 @@
 # SnowyArk Engine
 
-C++20 实时渲染引擎, 当前使用 Windows / Vulkan 1.4, 提供 GAL, 离屏渲染和 Dear ImGui 编辑器入口. 引擎架构, 对象模型和渲染管线仍在持续建设.
-
-## 目录
-
-- [开始使用](#开始使用)
-- [开发文档](#开发文档)
-- [第三方依赖](#第三方依赖)
-- [许可证](#许可证)
+C++20 实时渲染引擎, 当前使用 Windows / Vulkan 1.4, 提供 GAL, 基于 EnTT 的场景对象模型, 多对象离屏渲染和 Dear ImGui 编辑器入口.
 
 ## 开始使用
 
-准备 MSVC x64 (含英文编译器资源), CMake 3.24+, Ninja 和 vcpkg. 运行需要 Vulkan 1.4 GPU; Slang 和 validation layer 由项目获取, 无需本机 Vulkan SDK.
+先按 [环境准备](Engine/Docs/Building.md#环境准备) 配置 MSVC x64, CMake, Ninja 和 vcpkg. 运行需要 Vulkan 1.4 GPU; Slang 和 validation layer 由项目获取, 无需本机 Vulkan SDK.
 
-在 MSVC 开发者终端设置 `VCPKG_ROOT`, 然后执行:
+在已设置 `VCPKG_ROOT` 的 MSVC x64 开发者 PowerShell 中, 从仓库根目录执行:
 
-```sh
+```powershell
 cd Engine
 cmake --preset Develop
 cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-在同一终端运行 `Build/Develop/Source/Editor/SnowyArkEditor.exe`. Rider 打开 `Engine/` 并选择 `Develop` 配置和 `SnowyArkEditor` 目标.
+构建成功并通过测试后, 在同一终端运行 `./Build/Develop/Source/Editor/SnowyArkEditor.exe`, 窗口中应显示三个模型和控制中间模型的面板. Release 构建, GPU 测试和 Rider 设置见 [构建与运行](Engine/Docs/Building.md).
 
 ## 开发文档
 
@@ -39,6 +32,7 @@ ctest --preset Develop
 | [Vulkan-ValidationLayers](https://github.com/KhronosGroup/Vulkan-ValidationLayers) | Develop 图形与同步验证 | 主要为 Apache-2.0, 部分文件另有声明 |
 | [GLFW](https://github.com/glfw/glfw) | 窗口与输入 | Zlib |
 | [GLM](https://github.com/g-truc/glm) | 向量与矩阵 | MIT 或 Happy Bunny |
+| [EnTT](https://github.com/skypjack/entt) | Scene 实体与数据组件存储 | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 编辑器 UI | MIT |
 | [spdlog](https://github.com/gabime/spdlog) | 日志 | MIT |
 | [stb](https://github.com/nothings/stb) | 图像解码 | MIT 或 Public Domain |

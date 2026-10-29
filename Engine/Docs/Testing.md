@@ -10,45 +10,61 @@
 
 ## 运行入口
 
-先按 [构建与运行](Building.md) 配置 MSVC 环境. 在 `Engine/` 下执行:
+本文用于选择回归测试并理解测试结果的边界. 先按 [构建与运行](Building.md) 配置 MSVC x64 开发者 PowerShell. 默认运行 CPU 与日志测试; 以下完整回归还需要 Vulkan 1.4 GPU 与桌面窗口环境.
 
-```sh
+在 `Engine/` 目录依次配置, 构建并运行:
+
+```powershell
 cmake --preset Develop -DSNOWYARK_GPU_TESTS=ON
 cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-Release 使用同名 Release preset 和目录. GPU 测试需要 Vulkan 1.4 GPU 与桌面窗口环境; `SNOWYARK_GPU_TESTS` 默认关闭. 启用后 CTest 包含 `SnowyArkTests`, `SnowyArkLogTests`, `SnowyArkGpuTests`, GPU 用例超时为 30 秒. 没有发现测试时 test preset 报错.
+Release 将上述 preset 名和构建目录中的 `Develop` 换成 `Release`. 成功时 CTest 应列出 `SnowyArkTests`, `SnowyArkLogTests`, `SnowyArkGpuTests` 三个测试并报告全部通过. GPU 用例超时为 30 秒; 没有发现测试时 test preset 报错. 注册与执行选项见 [Tests/CMakeLists.txt](../Tests/CMakeLists.txt).
+
+`SNOWYARK_GPU_TESTS` 默认关闭, 设置后保存在对应构建树的 CMake 缓存中. 不具备 GPU 测试环境或只需 CPU 回归时, 在同一目录执行 `cmake --preset Develop -DSNOWYARK_GPU_TESTS=OFF`, 再按上面的命令构建和测试; Release 同理.
 
 Develop 部署并启用项目固定版本的 validation layer 和同步检查. 测试核对实际加载的 DLL 路径; 缺少 layer/扩展, 未捕获异常, 断言失败或 Vulkan validation 消息会使测试失败. Release 不启用 validation, 仍执行同样的功能断言. 负向用例中的预期引擎错误日志不表示测试失败.
 
+失败时先查看 CTest 展示的输出; 完整日志在对应构建树的 `Testing/Temporary/LastTest.log`. 结果只说明所列配置和场景通过, 硬件及交互限制见 [未覆盖范围](#未覆盖范围).
+
 ## 回归职责
 
-| 位置 | 主要保证 |
+| 位置 (相对 `Engine/`) | 覆盖场景 |
 | --- | --- |
-| `Tests/Core/`, `Tests/Main.cpp` 的 CPU 用例 | 日志输出/异常, 帧决策, 关闭等待, Shader 文件和矩阵布局 |
+| `Tests/Core/`, `Tests/Main.cpp` 的 CPU 用例 | 日志输出/异常, 帧决策, 关闭等待, Shader 文件, 矩阵布局, 共享相机矩阵与模型输入校验 |
+| `Tests/Scene/` | World 唯一性, Scene 所有权与系统回调归属, 对象与组件, 脚本生命周期/启停, 回调内变更, 延迟清理, 清理后矩阵更新与清理中请求关闭, 无脚本实体回收, 系统阶段, 句柄边界, 异常关闭和渲染矩阵提取 |
 | `Tests/Platform/Windows/` | 窗口非法尺寸拒绝; GPU 测试中的窗口操作隔离在此 |
-| `Tests/Mesh/` 与图像用例 | 网格布局, 三角化, 精确去重, UV 接缝, UInt32 大索引, Unicode 文件路径, RGBA 通道和无效文件 |
-| `Tests/Main.cpp` 的 GPU 集成 | 缓冲/布局/资源集合校验, UInt16/UInt32 绘制, 帧槽复用, 尺寸变化和重新初始化 |
-| `Tests/GAL/Vulkan/DepthChecks.cpp` | 遮挡, 测试/写入开关, 清除及 Store/Load, MVP 上传布局 |
+| `Tests/Mesh/` 与图像用例 | 网格布局, 三角化, 精确去重, UV 接缝, `UInt32` 大索引, Unicode 文件路径, RGBA 通道和无效文件 |
+| `Tests/Main.cpp` 的 GPU 集成 | 缓冲/布局/资源集合校验, `UInt16`/`UInt32` 绘制, 帧槽复用, 尺寸变化和重新初始化 |
+| `Tests/GAL/Vulkan/DepthChecks.cpp` | 遮挡, 测试/写入开关, 清除及 `Store`/`Load`, MVP 上传布局 |
 | `Tests/GAL/Vulkan/OffscreenChecks.cpp` | 多级离屏采样, 方向, 背景保留, 状态误用和丢弃内容拒绝 |
 | `Tests/GAL/Vulkan/DrawingStateChecks.cpp` | 剔除组合, 8 种深度比较, UNorm/sRGB 采样, RGB/alpha 混合及格式匹配 |
 | `Tests/GAL/Vulkan/ResourceReplacementChecks.cpp` | 共享几何的多对象, 每槽每对象 UBO, 两次共享资源替换与旧颜色负控 |
-| `Tests/UI/` | 实际模型面板数据, UI 绑定失效, 空帧, 尺寸变化, 关闭/重建, Application 回调时序与异常清理 |
+| `Tests/GAL/Vulkan/SceneRenderingChecks.cpp` | 实际 `RenderPipeline` 输出, 0/1/2/3 个模型, 启停与待删除过滤, 移位后旧区域清除, 每槽绑定扩容与复用 |
+| `Tests/UI/` | 实际模型面板数据, UI 绑定失效, 空帧, 尺寸变化, Tick 前的 UI 修改在当帧生效, `Application` World 更新先于 acquire, 跳帧模拟, 异常清理与重新初始化 |
 
-修改接口时, 同时检查其直接调用方和这些负向路径. 不以减少测试行数为由删除不同契约的断言, 也不把测试专用原生查询加进公开 GAL.
+实现入口见 [Tests/Main.cpp](../Tests/Main.cpp), 各专题用例位于 [Tests](../Tests/) 的对应目录. 接口回归需同时关注正常调用和参数拒绝, 失效引用等负向路径; 测试专用 Vulkan 查询留在后端探针中.
 
 ## GPU 探针的含义
 
 绘制通过生产 GAL, 测试仅借助 Vulkan occlusion query 读取片元是否通过. 深度/剔除测试以查询为零或非零判断结果, 不依赖精确样本数. 颜色探针在 fragment shader 中比较线性 RGBA, 超过 0.01 容差时 discard, 再查询指定区域是否有可见片元; 错误颜色和旧版本颜色作为负控.
 
-离屏用例覆盖两轮帧槽和两级不同尺寸目标, 同一资源版本的帧间不额外 WaitIdle. 多对象替换在版本边界等待全部提交完成, 然后先释放旧集合再释放旧资源. 查询结果只在 GPU 完成后读取. 这些测试检查实际资源使用和限定区域颜色, 不等于最终屏幕截图比对.
+场景探针通过 `TestRunner` 的内部访问采样 `RenderPipeline` 的当前槽颜色输出, 不增加公开 GAL 查询接口. 颜色探针使用负的期望 alpha 选择反向比较: 保留与指定背景色不同的片元, alpha 按绝对值比较. 用例分别检查左, 中, 右区域是否有模型, 在每种对象数量下轮转全部帧槽两次, 并验证对象从左移到右后旧区域恢复背景. 结果只依赖零/非零, 不要求启用 precise occlusion query.
+
+离屏用例覆盖两轮帧槽和两级不同尺寸目标, 同一资源版本的帧间不额外 `WaitIdle`. 多对象替换在版本边界等待全部提交完成, 然后先释放旧集合再释放旧资源. 查询结果只在 GPU 完成后读取. 这些测试检查实际资源使用和限定区域颜色, 不等于最终屏幕截图比对.
 
 ## 增量构建
 
-在开发者终端执行 `powershell -NoProfile -File Tests/Build/MsvcDependencies.ps1`. 该独立矩阵验证 Debug/Release, response file 开关, ASCII 路径下 CP936/CP65001 交叉构建, 中文头文件在 CP65001 下的依赖, 生成头大小写, 仅重编译消费者, 失败恢复和 no-op. 输出位于 `Build/DependencyProbeNative/`, 退出恢复语言和代码页.
+依赖验证脚本使用独立的探针构建树, 不随 CTest 自动执行. 它会在 `Engine/Build/DependencyProbeNative/` 下创建并覆盖探针文件, 不应将人工维护的文件保存在该目录. 在 MSVC x64 开发者 PowerShell 中, 以 `Engine/` 为工作目录执行:
 
-修改公共头或构建配置需构建两套配置. 调整源文件收集或生成器时, 还要实测新增, 重命名, 删除源文件后的直接构建, 不能只检查配置成功. 依赖机制与旧缓存迁移见 [构建与运行](Building.md#编译与测试).
+```powershell
+powershell -NoProfile -File Tests/Build/MsvcDependencies.ps1
+```
+
+[MsvcDependencies.ps1](../Tests/Build/MsvcDependencies.ps1) 检查 Debug/Release, response file 开关, ASCII 路径下 CP936/CP65001 交叉构建, 中文头文件在 CP65001 下的依赖, 生成头大小写, 仅重编译消费者, 失败恢复和无修改时不重编译. 每组成功后输出一行 `Passed ...`, 全部完成时退出码为 0; 退出时恢复语言和代码页.
+
+这个矩阵不检查源码自动收集. 调整收集逻辑或生成器时, 需另行验证新增, 重命名和删除源文件后, 直接构建能否自动更新清单并完成编译. 依赖机制与旧缓存迁移见 [缓存与增量构建](Building.md#缓存与增量构建).
 
 ## 未覆盖范围
 

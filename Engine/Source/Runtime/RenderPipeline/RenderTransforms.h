@@ -12,9 +12,12 @@ struct alignas(16) RenderTransforms
     glm::mat4 view;
     glm::mat4 projection;
 
-    /// Builds column-major Uniform matrices: Z rotation, a fixed camera, and right-handed zero-to-one depth.
-    /// Takes an absolute angle in degrees; throws for a zero extent or non-finite angle. Y is flipped by the viewport.
-    static RenderTransforms Create(float rotationDegrees, Extent2D extent);
+    /// Combines a Scene model matrix with the fixed camera and right-handed zero-to-one projection.
+    /// Throws for a zero extent or non-finite model matrix. Y is flipped by the viewport.
+    static RenderTransforms Create(const glm::mat4& model, Extent2D extent);
+
+    /// Replaces the model while retaining this frame's camera matrices. Rejects non-finite input without changing the model.
+    void SetModel(const glm::mat4& modelMatrix);
 };
 
 static_assert(sizeof(RenderTransforms) == 192, "Uniform input requires three tightly packed float4x4 matrices.");

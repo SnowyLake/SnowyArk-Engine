@@ -6,6 +6,8 @@
 #include <memory>
 #include <vector>
 
+#include <glm/mat4x4.hpp>
+
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/GALResourceSet.h>
@@ -20,40 +22,30 @@ class GALCommandBuffer;
 class GALDevice;
 class ShaderLibrary;
 class GALSwapChain;
+class Scene;
 
 class RenderPipeline
 {
-public:
-    RenderPipeline();
-    RenderPipeline(const RenderPipeline&) = delete;
-    RenderPipeline& operator=(const RenderPipeline&) = delete;
-    ~RenderPipeline();
-
-    /// Loads the textured OBJ mesh and creates independent uniform, color/depth and composition resources for each in-flight slot.
-    /// Returns false without replacing live resources when already initialized. Call Shutdown after GPU completion before reinitializing.
-    [[nodiscard]] bool Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain);
-
-    /// Renders the completed slot's model offscreen, then samples it into the swapchain; call once per successful BeginFrame on the creating device.
-    /// Reallocates only that slot's targets and composition set on extent changes, without extra GPU waits.
-    /// drawOverlay is borrowed for this call and runs last inside the final color-only pass.
-    void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, float rotationDegrees = 0.0f, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
-
-    /// Releases pass resources. The creating device must still be alive, and GPU use must already have finished.
-    void Shutdown();
-
 private:
-    struct FrameResources
+    struct ObjectResources
     {
         std::unique_ptr<GALBuffer> uniforms;
         std::unique_ptr<GALResourceSet> resources;
+    };
+    struct FrameResources
+    {
+        std::vector<ObjectResources> objects;
         std::unique_ptr<GALTexture> depth;
         std::unique_ptr<GALTexture> color;
         std::unique_ptr<GALResourceSet> composition;
     };
-    static void UpdateFrameTargets(GALDevice& device, FrameResources& frame, Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler);
+
+    friend class TestRunner;
+
     static constexpr VertexBinding k_VertexBindings[] {
         { .binding = 0, .stride = sizeof(MeshVertex), .inputRate = VertexInputRate::PerVertex },
     };
+
     static constexpr VertexAttribute k_VertexAttributes[] {
         { .location = 0, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = offsetof(MeshVertex, position) },
         { .location = 1, .binding = 0, .format = Format::R32G32B32Sfloat, .offset = offsetof(MeshVertex, color) },
@@ -69,6 +61,30 @@ private:
     std::unique_ptr<GALSampler> m_Sampler;
     std::unique_ptr<GALSampler> m_CompositionSampler;
     std::vector<FrameResources> m_Frames;
+    std::vector<glm::mat4> m_Models;
+
+public:
+    RenderPipeline();
+    RenderPipeline(const RenderPipeline&) = delete;
+    RenderPipeline& operator=(const RenderPipeline&) = delete;
+    ~RenderPipeline();
+
+    /// Loads the shared textured OBJ mesh and creates color/depth and composition resources for each in-flight slot.
+    /// Returns false without replacing live resources when already initialized. Call Shutdown after GPU completion before reinitializing.
+    [[nodiscard]] bool Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain);
+
+    /// Renders active MeshRenderer + Transform entities after World::Update, then composites the completed slot into the swapchain.
+    /// Call once per successful BeginFrame on the creating device; no Entity or component references are retained.
+    /// Grows per-object bindings and replaces resized targets only in the completed slot, without extra GPU waits.
+    /// drawOverlay is borrowed for this call and runs last inside the final color-only pass.
+    void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
+
+    /// Releases pass resources. The creating device must still be alive, and GPU use must already have finished.
+    void Shutdown();
+
+private:
+    static void CollectModels(const Scene& scene, std::vector<glm::mat4>& models);
+    static void UpdateFrameTargets(GALDevice& device, FrameResources& frame, Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler);
 };
 
 }
