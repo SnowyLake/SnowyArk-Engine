@@ -18,6 +18,9 @@ namespace SnowyArk
 /// Single-threaded runtime owner of one Scene and all systems. Only one live World may exist; its address is fixed.
 class World
 {
+    friend class Scene;
+    friend class ScriptSystem;
+
 private:
     enum class Phase
     {
@@ -36,9 +39,6 @@ private:
         SystemPhase phase;
         std::unique_ptr<System> instance;
     };
-
-    friend class Scene;
-    friend class ScriptSystem;
 
     static bool s_HasInstance;
 
@@ -64,7 +64,7 @@ public:
 
     /// Register before the first Update; explicit phase precedes constructor arguments. Registration during OnCreate is rejected.
     template <typename T, typename... Args>
-    T& AddSystem(SystemPhase phase = SystemPhase::Update, Args&&... args)
+    T& AddSystem(const SystemPhase phase = SystemPhase::Update, Args&&... args)
     {
         static_assert(std::is_base_of_v<System, T>, "T must derive from System.");
         return static_cast<T&>(AddSystemInstance(std::make_unique<T>(std::forward<Args>(args)...), typeid(T), phase));

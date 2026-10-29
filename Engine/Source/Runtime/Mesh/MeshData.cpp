@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -82,7 +85,7 @@ MeshData MeshData::LoadObj(const std::filesystem::path& path)
             }
             const auto position = static_cast<std::size_t>(index.vertex_index) * 3;
             const auto uv = static_cast<std::size_t>(index.texcoord_index) * 2;
-            MeshVertex vertex {
+            const MeshVertex vertex {
                 .position = { attributes.vertices[position], attributes.vertices[position + 1], attributes.vertices[position + 2] },
                 .uv = { attributes.texcoords[uv], 1.0f - attributes.texcoords[uv + 1] },
             };

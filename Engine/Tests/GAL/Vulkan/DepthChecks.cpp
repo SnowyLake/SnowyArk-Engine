@@ -1,4 +1,8 @@
+#include <cstdint>
+#include <span>
+
 #include <TestRunner.h>
+#include <glm/mat4x4.hpp>
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/GAL/GALBuffer.h>

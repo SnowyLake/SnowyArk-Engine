@@ -1,7 +1,10 @@
 #include <Runtime/Rendering/RenderPipeline.h>
 
+#include <functional>
+#include <memory>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
@@ -9,8 +12,11 @@
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GALSampler.h>
 #include <Runtime/GAL/GALSwapChain.h>
+#include <Runtime/GAL/GALTexture.h>
 #include <Runtime/GAL/GraphicsTypes.h>
+#include <Runtime/Mesh/MeshData.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Rendering/RenderTransforms.h>
 #include <Runtime/Shader/ShaderLibrary.h>

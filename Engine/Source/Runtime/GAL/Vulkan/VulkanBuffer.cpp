@@ -1,6 +1,8 @@
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 
+#include <cstddef>
 #include <cstring>
+#include <span>
 #include <utility>
 
 #include <Runtime/Core/Log.h>

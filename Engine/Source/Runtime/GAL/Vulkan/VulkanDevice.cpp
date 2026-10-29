@@ -9,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,6 +19,8 @@
 #include <Runtime/GAL/FrameBegin.h>
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GALResourceSet.h>
+#include <Runtime/GAL/GALSampler.h>
 #include <Runtime/GAL/GALTexture.h>
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanPipelineState.h>
@@ -30,11 +33,6 @@
 
 namespace SnowyArk
 {
-
-std::unique_ptr<GALDevice> VulkanDevice::Create()
-{
-    return std::make_unique<VulkanDevice>();
-}
 
 VulkanDevice::~VulkanDevice() noexcept
 {
@@ -654,6 +652,11 @@ void VulkanDevice::Shutdown() noexcept
     m_Surface = nullptr;
     m_DebugMessenger = nullptr;
     m_Instance = nullptr;
+}
+
+std::unique_ptr<GALDevice> VulkanDevice::Create()
+{
+    return std::make_unique<VulkanDevice>();
 }
 
 void VulkanDevice::CreateInstance(const std::span<const char* const> instanceExtensions)

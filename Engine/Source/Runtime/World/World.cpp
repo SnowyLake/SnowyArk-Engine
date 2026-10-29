@@ -1,6 +1,9 @@
 #include <Runtime/World/World.h>
 
 #include <cmath>
+#include <memory>
+#include <typeindex>
+#include <utility>
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/Transform/TransformSystem.h>

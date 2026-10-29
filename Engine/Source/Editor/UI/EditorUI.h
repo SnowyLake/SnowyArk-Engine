@@ -14,6 +14,12 @@ class Window;
 
 class EditorUI
 {
+private:
+    ImGuiContext* m_Context = nullptr;
+    Window* m_Window = nullptr;
+    GALDevice* m_Device = nullptr;
+    std::unique_ptr<GALUIRenderer> m_Renderer;
+
 public:
     EditorUI() = default;
     EditorUI(const EditorUI&) = delete;
@@ -32,11 +38,5 @@ public:
 
     /// Waits for GPU use before releasing UI resources; window and device must still be alive.
     void Shutdown() noexcept;
-
-private:
-    ImGuiContext* m_Context = nullptr;
-    Window* m_Window = nullptr;
-    GALDevice* m_Device = nullptr;
-    std::unique_ptr<GALUIRenderer> m_Renderer;
 };
 }

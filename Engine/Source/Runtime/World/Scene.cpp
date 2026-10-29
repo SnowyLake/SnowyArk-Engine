@@ -1,8 +1,13 @@
 #include <Runtime/World/Scene.h>
 
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <typeindex>
 #include <utility>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/Scripting/ScriptContainer.h>
 #include <Runtime/World/EntityInfo.h>
 #include <Runtime/World/World.h>

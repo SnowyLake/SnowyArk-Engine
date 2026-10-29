@@ -22,6 +22,16 @@ struct WindowNativeHandle
 
 class Window
 {
+    friend class WindowUI;
+
+private:
+    void* m_GlfwWindow = nullptr;
+    WindowNativeHandle m_NativeHandle {};
+    std::vector<const char*> m_InstanceExtensions;
+    uint32_t m_Width = 0;
+    uint32_t m_Height = 0;
+    bool m_Resized = false;
+
 public:
     Window() = default;
     Window(const Window&) = delete;
@@ -62,17 +72,8 @@ public:
     void Destroy();
 
 private:
-    friend class WindowUI;
-
     /// Updates the framebuffer size on the Window registered as the GLFW user pointer before this callback is installed.
     static void OnFramebufferSize(void* glfwWindow, int width, int height);
-
-    void* m_GlfwWindow = nullptr;
-    WindowNativeHandle m_NativeHandle {};
-    std::vector<const char*> m_InstanceExtensions;
-    uint32_t m_Width = 0;
-    uint32_t m_Height = 0;
-    bool m_Resized = false;
 };
 
 }

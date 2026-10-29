@@ -1,5 +1,11 @@
 #include <Runtime/World/Entity.h>
 
+#include <memory>
+#include <string_view>
+#include <typeindex>
+#include <utility>
+
+#include <Runtime/Core/Log.h>
 #include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/World/EntityInfo.h>
 #include <Runtime/World/Scene.h>

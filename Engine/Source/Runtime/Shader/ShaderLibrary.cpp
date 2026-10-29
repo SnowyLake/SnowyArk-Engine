@@ -6,6 +6,7 @@
 #include <fstream>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>

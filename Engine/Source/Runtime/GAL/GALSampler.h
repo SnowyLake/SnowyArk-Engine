@@ -27,6 +27,9 @@ struct SamplerDesc
 
 class GALSampler
 {
+private:
+    SamplerDesc m_Desc;
+
 public:
     GALSampler(const GALSampler&) = delete;
     GALSampler& operator=(const GALSampler&) = delete;
@@ -34,20 +37,18 @@ public:
     /// Destroy after GPU completion and before the creating device.
     virtual ~GALSampler() = default;
 
-    /// Returns the effective state, including the supported anisotropy value.
-    const SamplerDesc& GetDesc() const
-    {
-        return m_Desc;
-    }
-
 protected:
     explicit GALSampler(const SamplerDesc& desc)
         : m_Desc(desc)
     {
     }
 
-private:
-    SamplerDesc m_Desc;
+public:
+    /// Returns the effective state, including the supported anisotropy value.
+    const SamplerDesc& GetDesc() const
+    {
+        return m_Desc;
+    }
 };
 
 }

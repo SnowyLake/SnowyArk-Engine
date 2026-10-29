@@ -71,7 +71,6 @@ int EditorApplication::Run()
         {
             controlled = entity;
         }
-
         else
         {
             entity.AddScript<RotateModel>(index == 0 ? 30.0f : -45.0f);

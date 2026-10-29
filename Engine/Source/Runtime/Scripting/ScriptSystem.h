@@ -13,14 +13,14 @@ class World;
 /// Built-in lifecycle driver. World schedules each phase once; users cannot register another instance.
 class ScriptSystem
 {
+    friend class World;
+
 private:
     struct FrameScript
     {
         ScriptComponent* instance;
         bool targetActive = false;
     };
-
-    friend class World;
 
     std::vector<FrameScript> m_FrameScripts;
     std::vector<ScriptComponent*> m_DestroyScripts;

@@ -1,6 +1,8 @@
 #include <Runtime/GAL/Vulkan/VulkanResourceSet.h>
 
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace SnowyArk
 {

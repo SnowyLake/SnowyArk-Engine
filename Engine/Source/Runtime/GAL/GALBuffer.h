@@ -25,6 +25,10 @@ struct BufferDesc
 
 class GALBuffer
 {
+private:
+    uint64_t m_Size;
+    BufferUsage m_Usage;
+
 public:
     GALBuffer(const GALBuffer&) = delete;
     GALBuffer& operator=(const GALBuffer&) = delete;
@@ -32,6 +36,14 @@ public:
     /// Destroys the buffer. The caller must already have waited out any GPU use, and the creating device must still be alive.
     virtual ~GALBuffer() = default;
 
+protected:
+    /// Stores backend-independent metadata for a fully allocated buffer.
+    GALBuffer(const uint64_t size, const BufferUsage usage)
+        : m_Size(size), m_Usage(usage)
+    {
+    }
+
+public:
     /// Copies bytes into a Uniform buffer. Throws for other usages or out-of-range writes.
     /// The caller must wait for all GPU reads before writing, including draws recorded but not yet submitted.
     virtual void Write(std::span<const std::byte> data, uint64_t offset = 0) = 0;
@@ -47,17 +59,6 @@ public:
     {
         return m_Usage;
     }
-
-protected:
-    /// Stores backend-independent metadata for a fully allocated buffer.
-    GALBuffer(const uint64_t size, const BufferUsage usage)
-        : m_Size(size), m_Usage(usage)
-    {
-    }
-
-private:
-    uint64_t m_Size;
-    BufferUsage m_Usage;
 };
 
 }

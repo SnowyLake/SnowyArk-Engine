@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/Scripting/ScriptContainer.h>
 #include <Runtime/World/EntityInfo.h>
 #include <Runtime/World/Scene.h>

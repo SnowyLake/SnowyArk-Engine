@@ -1,8 +1,10 @@
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include <Runtime/GAL/GALPipelineState.h>
+#include <Runtime/GAL/GraphicsTypes.h>
 #include <Runtime/GAL/Vulkan/VulkanInclude.h>
 
 namespace SnowyArk
@@ -10,6 +12,14 @@ namespace SnowyArk
 
 class VulkanPipelineState final : public GALPipelineState
 {
+private:
+    vk::raii::DescriptorSetLayout m_ResourceLayout;
+    vk::raii::PipelineLayout m_Layout;
+    vk::raii::Pipeline m_Pipeline;
+    std::vector<ResourceBinding> m_ResourceBindings;
+    Format m_ColorFormat;
+    Format m_DepthFormat;
+
 public:
     /// Takes ownership of a Vulkan pipeline and its layout.
     VulkanPipelineState(vk::raii::DescriptorSetLayout resourceLayout, vk::raii::PipelineLayout layout, vk::raii::Pipeline pipeline, std::vector<ResourceBinding> resourceBindings, Format colorFormat,
@@ -32,14 +42,6 @@ public:
 
     /// Returns the immutable layout copied at pipeline creation.
     std::span<const ResourceBinding> GetResourceBindings() const;
-
-private:
-    vk::raii::DescriptorSetLayout m_ResourceLayout;
-    vk::raii::PipelineLayout m_Layout;
-    vk::raii::Pipeline m_Pipeline;
-    std::vector<ResourceBinding> m_ResourceBindings;
-    Format m_ColorFormat;
-    Format m_DepthFormat;
 };
 
 }

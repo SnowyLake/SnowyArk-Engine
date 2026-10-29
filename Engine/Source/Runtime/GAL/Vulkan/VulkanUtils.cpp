@@ -1,6 +1,7 @@
 #include <Runtime/GAL/Vulkan/VulkanUtils.h>
 
 #include <algorithm>
+#include <span>
 
 #include <Runtime/Core/Log.h>
 

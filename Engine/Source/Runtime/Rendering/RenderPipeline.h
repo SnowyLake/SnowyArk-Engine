@@ -26,6 +26,8 @@ class Scene;
 
 class RenderPipeline
 {
+    friend class TestRunner;
+
 private:
     struct ObjectResources
     {
@@ -39,8 +41,6 @@ private:
         std::unique_ptr<GALTexture> color;
         std::unique_ptr<GALResourceSet> composition;
     };
-
-    friend class TestRunner;
 
     static constexpr VertexBinding k_VertexBindings[] {
         { .binding = 0, .stride = sizeof(MeshVertex), .inputRate = VertexInputRate::PerVertex },

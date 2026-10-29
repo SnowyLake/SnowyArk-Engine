@@ -1,6 +1,9 @@
 #include <Runtime/Texture/ImageData.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>

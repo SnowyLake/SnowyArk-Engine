@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 #include <initializer_list>
 #include <limits>
@@ -34,7 +35,7 @@ private:
         int releases = 0;
     };
 
-    template <int Index>
+    template <int index>
     class ProbeScript : public ScriptComponent
     {
     private:
@@ -105,7 +106,7 @@ private:
         int releases = 0;
     };
 
-    template <int Index>
+    template <int index>
     class ProbeSystem : public System
     {
     private:
@@ -388,10 +389,10 @@ private:
         TestRunner::Require(!entity.IsValid(), "Entity storage is removed after script destruction");
     }
 
-    template <std::size_t... Indices>
-    static void AddMany(Entity entity, Probe& probe, std::index_sequence<Indices...>)
+    template <std::size_t... indices>
+    static void AddMany(Entity entity, Probe& probe, std::index_sequence<indices...>)
     {
-        (entity.AddScript<ProbeScript<static_cast<int>(Indices) + 10>>(probe), ...);
+        (entity.AddScript<ProbeScript<static_cast<int>(indices) + 10>>(probe), ...);
     }
 
     static void CheckScriptMutations()

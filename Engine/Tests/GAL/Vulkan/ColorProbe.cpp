@@ -1,3 +1,6 @@
+#include <memory>
+#include <span>
+
 #include <TestRunner.h>
 
 #include <Runtime/GAL/GALBuffer.h>

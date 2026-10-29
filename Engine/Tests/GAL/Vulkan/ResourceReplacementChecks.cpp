@@ -1,9 +1,12 @@
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include <TestRunner.h>
+#include <glm/mat4x4.hpp>
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/GAL/GALBuffer.h>

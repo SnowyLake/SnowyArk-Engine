@@ -81,7 +81,7 @@ public:
 
     /// Checks that a rejected operation reports a runtime error instead of recording invalid GPU work.
     template <typename Operation>
-    static void RequireThrows(Operation operation, const char* name)
+    static void RequireThrows(Operation operation, const char* const name)
     {
         try
         {

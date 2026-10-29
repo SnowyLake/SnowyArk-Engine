@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <entt/entity/component.hpp>
+#include <entt/entity/entity.hpp>
 #include <entt/entity/registry.hpp>
 
 #include <Runtime/Core/Log.h>

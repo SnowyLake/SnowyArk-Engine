@@ -1,5 +1,7 @@
 #include <Runtime/Core/Path.h>
 
+#include <filesystem>
+
 #ifdef _WIN32
 // WIN32_LEAN_AND_MEAN and NOMINMAX must be defined before windows.h.
 #define WIN32_LEAN_AND_MEAN

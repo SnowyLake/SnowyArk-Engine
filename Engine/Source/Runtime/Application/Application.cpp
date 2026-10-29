@@ -1,5 +1,6 @@
 #include <Runtime/Application/Application.h>
 
+#include <functional>
 #include <memory>
 
 #include <Runtime/Core/Log.h>

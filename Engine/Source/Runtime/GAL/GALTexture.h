@@ -42,6 +42,11 @@ struct TextureDesc
 /// Owns a single-mip, single-layer, single-sample 2D image with fixed usage and format.
 class GALTexture
 {
+private:
+    Extent2D m_Extent;
+    Format m_Format;
+    TextureUsage m_Usage;
+
 public:
     GALTexture(const GALTexture&) = delete;
     GALTexture& operator=(const GALTexture&) = delete;
@@ -49,6 +54,13 @@ public:
     /// The creating device must remain alive, and all GPU use must have finished before destruction.
     virtual ~GALTexture() = default;
 
+protected:
+    GALTexture(const Extent2D extent, const Format format, const TextureUsage usage)
+        : m_Extent(extent), m_Format(format), m_Usage(usage)
+    {
+    }
+
+public:
     Extent2D GetExtent() const
     {
         return m_Extent;
@@ -68,17 +80,6 @@ public:
     {
         return m_Usage;
     }
-
-protected:
-    GALTexture(const Extent2D extent, const Format format, const TextureUsage usage)
-        : m_Extent(extent), m_Format(format), m_Usage(usage)
-    {
-    }
-
-private:
-    Extent2D m_Extent;
-    Format m_Format;
-    TextureUsage m_Usage;
 };
 
 }

@@ -55,6 +55,10 @@ public:
     GALCommandBuffer& operator=(const GALCommandBuffer&) = delete;
     virtual ~GALCommandBuffer() = default;
 
+protected:
+    GALCommandBuffer() = default;
+
+public:
     /// Returns the slot whose previous GPU work BeginFrame has waited for, not the swapchain image index.
     /// Only valid for this successful BeginFrame recording, until EndFrame, the next BeginFrame, recreation or shutdown.
     virtual uint32_t GetFrameIndex() const = 0;
@@ -108,9 +112,6 @@ public:
     /// Draws `indexCount` indices and `instanceCount` instances from the bound index buffer, starting at index 0.
     /// Throws if no index buffer is bound in this recording or indexCount exceeds its remaining range. Index values must address valid vertices.
     virtual void DrawIndexed(uint32_t indexCount, uint32_t instanceCount) = 0;
-
-protected:
-    GALCommandBuffer() = default;
 };
 
 }

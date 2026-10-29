@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -31,6 +32,10 @@ public:
     GALDevice& operator=(const GALDevice&) = delete;
     virtual ~GALDevice() = default;
 
+protected:
+    GALDevice() = default;
+
+public:
     /// Creates a graphics device for the requested backend. Returns null when the backend is unsupported.
     [[nodiscard]] static std::unique_ptr<GALDevice> Create(GraphicsBackend backend);
 
@@ -89,9 +94,6 @@ public:
 
     /// Releases device-owned GPU objects without throwing. A failed cleanup wait is logged and remaining objects are still released.
     virtual void Shutdown() noexcept = 0;
-
-protected:
-    GALDevice() = default;
 };
 
 }
