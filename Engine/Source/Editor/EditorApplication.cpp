@@ -8,11 +8,11 @@
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Platform/Window.h>
-#include <Runtime/Scene/MeshRenderer.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/ScriptComponent.h>
-#include <Runtime/Scene/Transform.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/Rendering/MeshRenderer.h>
+#include <Runtime/Scripting/ScriptComponent.h>
+#include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Scene.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {

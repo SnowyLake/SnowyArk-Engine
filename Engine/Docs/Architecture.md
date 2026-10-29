@@ -14,7 +14,7 @@
 
 本文说明当前实现的模块职责, 调用流程与依赖边界, 供使用和扩展引擎时查阅. 当前实现是 Windows 单窗口渲染引擎和轻量编辑器入口. Vulkan 后端支持静态几何上传, `Uniform` 与采样纹理, 离屏颜色和深度附件, 显式资源依赖, 面剔除, straight-alpha 混合及深度比较. 示例从 OBJ 加载模型, 绘制到离屏目标后采样合成到 swapchain, 最后叠加 ImGui 面板.
 
-`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. 编辑器示例显示三个共享 Viking room 资源的对象, 两侧对象由脚本旋转, 中间对象由简单面板控制. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 层级, 持久化, 多资产与材质系统, Inspector 和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
+`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为. 编辑器示例显示三个共享 Viking room 资源的对象, 两侧对象由脚本旋转, 中间对象由简单面板控制. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 层级, 持久化, 多资产与材质系统, Inspector 和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
 
 ## 模块与构建边界
 
@@ -31,13 +31,15 @@ Runtime 的职责划分:
 
 | 模块 | 职责 |
 | --- | --- |
-| `Core` | 日志, 可执行文件路径与不抛异常的关闭等待 |
+| `Core` | 日志与可执行文件路径 |
 | `Platform` | 窗口, 事件和原生窗口信息; Windows 实现使用 GLFW |
 | `Application` | 拥有唯一 `World` 和渲染子系统, 组织模拟, 帧推进和关闭 |
-| `Scene` | `World` 运行时调度与关闭, `Scene` 实体与组件存储, 脚本生命周期和结构修改提交 |
-| `GAL` | 后端无关的资源与命令接口; `GAL/Vulkan` 实现 Vulkan 资源和同步 |
-| `RenderPipeline` | 提取 `Scene` 模型矩阵, 共享示例资源, 每槽每对象 `Uniform`, 模型与合成 pass |
-| `Shader`, `Image`, `Mesh` | SPIR-V 加载, RGBA8 解码和 CPU 网格导入, 见 [资产约定](Assets.md) |
+| `World` | `World` 运行时调度与关闭, `System` 契约, `Scene` 实体与组件存储, `Entity` 属性接口与内部 `EntityInfo`, 结构修改提交 |
+| `Scripting` | `ScriptComponent` 行为契约, `ScriptContainer` 实例存储与 `ScriptSystem` 生命周期执行 |
+| `Transform` | `Transform` 空间变换数据与 `TransformSystem` 派生矩阵更新 |
+| `GAL` | 后端无关的资源与命令接口, 不抛异常的 GPU 关闭等待; `GAL/Vulkan` 实现 Vulkan 资源和同步 |
+| `Rendering` | `MeshRenderer` 渲染标签, `RenderPipeline` 场景提取与模型/合成 pass, `RenderTransforms` Uniform 数据 |
+| `Shader`, `Texture`, `Mesh` | SPIR-V 加载, RGBA8 解码和 CPU 网格导入, 见 [资产约定](Assets.md) |
 
 `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/` 不编入 Runtime 核心库, 而与 `Editor/UI/` 一同编入 `SnowyArkEditorUI`. Shader 由 CMake 调用 vcpkg 提供的 `slangc` 构建; 当前没有独立离线编译器程序.
 
@@ -73,15 +75,15 @@ ImGui backend 的 `ImageCount` 对应引擎在途帧槽数, 不等于 swapchain 
 
 公开入口为 [Core/Log.h](../Source/Runtime/Core/Log.h). C++20 `std::format` 负责格式化, spdlog 作为私有依赖同步输出: `Info` 写 stdout, `Warning` / `Error` 写 stderr, 每条立即刷新; Windows 同时写调试器输出. 当前没有日志文件或后台日志线程.
 
-`Log::Fatal` 记录错误后抛出 `std::runtime_error`. 可恢复的跳帧, 重建和初始化拒绝按现有接口返回值处理; GPU 等异常向应用边界传播. 关闭路径使用 `CleanupWait::TryWait` 尽力记录等待失败, 继续释放资源, 不让异常逃出析构.
+`Log::Fatal` 记录错误后抛出 `std::runtime_error`. 可恢复的跳帧, 重建和初始化拒绝按现有接口返回值处理; GPU 等异常向应用边界传播. 关闭路径使用 [CleanupWait::TryWait](../Source/Runtime/GAL/CleanupWait.h) 尽力记录等待失败, 继续释放资源, 不让异常逃出析构.
 
 GLFW/Vulkan 回调不允许异常越过 ABI 边界. ImGui 官方 Vulkan backend 的错误回调对正状态码记录后返回, 对负结果写 stderr 后 `abort`; 它不保证抛异常后的内部资源状态. 此路径不会执行常规析构, 与引擎自身的异常清理策略不同.
 
 ## 依赖规则
 
-- `Core` 不依赖其他引擎模块; `Image`, `Mesh` 只拥有 CPU 数据, 不依赖 GAL.
-- `Scene` 使用 Core, EnTT 和 GLM, 不依赖 `Application`, GAL 或 Editor. 暂停策略由外层主循环决定, 不以 `BeginFrame` 成功为前提.
-- `RenderPipeline` 读取 `Scene` 的渲染组件, 只通过 GAL 录制, 可使用 Shader/Image/Mesh, 不 include Vulkan 后端.
+- `Core` 不依赖其他引擎模块; `Texture` 中的 `ImageData` 与 `Mesh` 中的 `MeshData` 只拥有 CPU 数据, 不依赖 GAL.
+- `World`, `Scripting` 和 `Transform` 共同实现 CPU 对象运行机制, 使用 Core, EnTT 和 GLM, 不依赖 `Application`, GAL 或 Editor. `World` 调度脚本和变换更新, 脚本通过 `Entity` / `Scene` 访问对象; 目录拆分不表示三者是独立编译模块. 暂停策略由外层主循环决定, 不以 `BeginFrame` 成功为前提.
+- `Rendering` 中的 `RenderPipeline` 从 `Scene` 查询 `MeshRenderer` 与 `Transform`, 只通过 GAL 录制, 可使用 Shader/Texture/Mesh, 不 include Vulkan 后端. `RenderTransforms` 包含渲染 Uniform 布局及视图/投影数据, 归属 Rendering; 实体的空间变换及其更新归属 Transform.
 - 产品 Vulkan 类型只出现在 `Runtime/GAL/Vulkan/`; `GALDevice.cpp` 仅在工厂边界引用后端类型. 测试原生探针隔离在 `Tests/GAL/Vulkan/`, 不为测试扩充公开 GAL.
 - 平台类型留在平台实现目录, 窗口测试留在 `Tests/Platform/Windows/`.
 - Editor 依赖 Runtime, Runtime 不依赖 Editor. ImGui 由 `EditorUI` 私有链接, Runtime 核心不链接它.

@@ -15,17 +15,17 @@
 
 ## 范围与职责
 
-本文面向编写场景, 脚本和系统的开发者. 对象模块位于 [Runtime/Scene](../Source/Runtime/Scene/), 使用 EnTT 保存实体和数据组件, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统和 `ScriptSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 此模块只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
+本文面向编写场景, 脚本和系统的开发者. 对象核心位于 [Runtime/World](../Source/Runtime/World/), 脚本机制位于 [Runtime/Scripting](../Source/Runtime/Scripting/), 空间变换位于 [Runtime/Transform](../Source/Runtime/Transform/). 实体和数据组件使用 EnTT 保存, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统和 `ScriptSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 这三部分只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
 
-当前实现支持单线程 World 更新, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. 公共数据包括 `Name`, `Transform` 和 `MeshRenderer` 标签. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示, 尚未实现场景文件, Inspector 或网格/材质资产引用. 整体状态见 [当前范围](Architecture.md#当前范围).
+当前实现支持单线程 World 更新, 实体名称属性, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. 公共组件包括 `Transform` 和 `MeshRenderer` 标签. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示, 尚未实现场景文件, Inspector 或网格/材质资产引用. 整体状态见 [当前范围](Architecture.md#当前范围).
 
 | 类型 | 职责 |
 | --- | --- |
-| [World](../Source/Runtime/Scene/World.h) | 拥有唯一 Scene, ScriptSystem 和用户系统列表; 管理注册, 帧阶段, 故障与关闭 |
-| [Scene](../Source/Runtime/Scene/Scene.h) | 拥有 registry, 实体和待提交操作; 结构修改检查委托所属 World |
-| [Entity](../Source/Runtime/Scene/Entity.h) | 保存 `entt::entity` 与借用的 `Scene*`, 提供组件和脚本 API |
+| [World](../Source/Runtime/World/World.h) | 拥有唯一 Scene, ScriptSystem 和用户系统列表; 管理注册, 帧阶段, 故障与关闭 |
+| [Scene](../Source/Runtime/World/Scene.h) | 拥有 registry, 实体和待提交操作; 结构修改检查委托所属 World |
+| [Entity](../Source/Runtime/World/Entity.h) | 保存 `entt::entity` 与借用的 `Scene*`, 提供名称属性, 组件和脚本 API |
 | 数据组件 | 保存状态, 由 `System` 批量处理, 不拥有 `Update` 生命周期 |
-| [ScriptComponent](../Source/Runtime/Scene/ScriptComponent.h) | 提供对象局部行为和生命周期回调; 不自行注册全局更新 |
+| [ScriptComponent](../Source/Runtime/Scripting/ScriptComponent.h) | 提供对象局部行为和生命周期回调; 不自行注册全局更新 |
 | `ScriptContainer` | `Scene` 私有维护的 registry 组件, 独占脚本实例 |
 | `ScriptSystem` | 脚本快照, 初始化, 启停通知, 更新和销毁 |
 | `TransformSystem` | 无状态地处理 Scene, 在删除清理后根据标脏的局部 TRS 重建矩阵 |
@@ -36,9 +36,13 @@
 
 ## 对象与组件
 
-`CreateEntity` 默认建立 `Name`, `EntityState` 和 `ScriptContainer`. `Transform` 按需添加, 非空间对象不必拥有它. `Entity` 不持有组件或脚本数组, 也不拥有 `Update`.
+`CreateEntity(name)` 创建实体并复制名称, 省略名称时使用空字符串. Scene 为每个实体建立一份内部 [EntityInfo](../Source/Runtime/World/EntityInfo.h), 保存名称, 自身启用状态和待销毁状态; 脚本实例仍由独立的 `ScriptContainer` 保存. `Transform` 按需添加, 非空间对象不必拥有它. `Entity` 是可复制句柄, 不持有名称, 组件或脚本数组, 也不拥有 `Update`.
 
-公共数据组件使用 `AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 和 `RemoveComponent`. 重复添加组件报错, 移除不存在的组件无操作. `Name` 可以修改内容, 不允许通过 `Entity` API 增删. `EntityState` 与 `ScriptContainer` 不通过普通组件 API 暴露.
+名称通过 `Entity::GetName()` 和 `SetName(std::string_view)` 访问, 复制的句柄共享同一份名称. `GetName` 返回只读 `std::string_view`; `SetName` 复制输入, 允许空字符串, 不要求名称唯一. 改名是数据修改, 可在正常更新回调中直接执行, 无须排队提交. 默认或失效句柄读写名称都会报错; pending destroy 实体在实际清理前可读取名称, 但不能改名. World 已请求关闭, 正在关闭, 已关闭或故障时拒绝改名; 关闭或故障清理前, 仍存活的实体名称可读.
+
+`EntityInfo` 还预留空字符串 `Tag` 和 32 位 `LayerMask`, 暂不提供访问接口. `LayerMask` 每一位表示一个层, 可表达同时属于多个层, 默认值为 `1` (仅第 0 层); `0` 表示不属于任何层. 当前没有标签注册或查询, 层筛选及对应的渲染/物理行为, 预留字段不影响对象更新和绘制.
+
+公共数据组件使用 `AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 和 `RemoveComponent`. 重复添加组件报错, 移除不存在的组件无操作. `EntityInfo` 与 `ScriptContainer` 不通过普通组件 API 暴露. 用户不能增删或查询 `EntityInfo` 组件, 名称和启停状态使用 Entity 的属性接口.
 
 EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存在性查询, view 查询和移除; `AddComponent<Tag>` 返回 `void`, `GetComponent` / `TryGetComponent` 不适用于这种标签. 具有实例存储的普通组件仍返回引用或指针.
 
@@ -57,6 +61,7 @@ EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存�
 | `Entity` | 借用 `Scene`; 所属 `World` 和 `Scene` 均禁止复制和移动, 必须在 `Entity` 的任何使用期间保持存活 |
 | `Entity::IsValid` | 只检查仍存活的所属 `Scene` 中实体的完整 ID/版本. 默认 `Entity` 和已清理实体返回 `false`; 不能对已经析构的 `Scene` 执行此检查 |
 | pending destroy `Entity` | `IsValid` 暂时为 `true`, `IsPendingDestroy` 为 `true`, 不再参与脚本和玩法更新; 普通数据在实际清理前仍可读取 |
+| `GetName()` 返回的 `std::string_view` | 借用 Scene 内的名称数据. 改名或 `EntityInfo` 存储重排后须重新获取; 实体清理或 Scene 关闭后不可再使用旧视图 |
 | 数据组件的 `T&` / `T*` | 移除自身组件后失效; 默认存储删除其他组件, 排序或 owning group 重排也可能移动它. 结构修改后重新查询, 不跨帧缓存为默认使用方式 |
 | 脚本的 `T&` / `T*` | `unique_ptr` 保证容器增长不搬动脚本本体. 实际脚本清理, `Entity` 清理或 `World` 关闭后失效 |
 | 用户 `System` 引用 | 成功注册后到 `World` 关闭释放系统为止 |
@@ -172,7 +177,7 @@ ScriptSystem: 帧末删除清理
 
 ## 使用示例
 
-以下为 C++ 代码片段, 需要包含 `<glm/gtc/quaternion.hpp>`, `<Runtime/Scene/World.h>`, `<Runtime/Scene/ScriptComponent.h>` 和 `<Runtime/Scene/Transform.h>`, 并放在 `SnowyArk` 命名空间内. 项目 include 路径与链接依赖由 `SnowyArk` target 提供.
+以下为 C++ 代码片段, 需要包含 `<glm/gtc/quaternion.hpp>`, `<Runtime/World/World.h>`, `<Runtime/Scripting/ScriptComponent.h>` 和 `<Runtime/Transform/Transform.h>`, 并放在 `SnowyArk` 命名空间内. 项目 include 路径与链接依赖由 `SnowyArk` target 提供.
 
 先定义脚本类. 它只访问当前回调取得的 `Transform`, 不缓存跨结构修改的组件指针:
 
@@ -220,6 +225,6 @@ scene.QueueStructuralChange([](Scene& target)
 
 ## 验证与后续扩展
 
-[SceneChecks.cpp](../Tests/Scene/SceneChecks.cpp) 覆盖 World 唯一性与所有权, 生命周期, 结构修改, 句柄, 系统阶段和异常关闭; [SceneRenderChecks.cpp](../Tests/Scene/SceneRenderChecks.cpp) 验证渲染提取和矩阵快照, 两者都在 CPU 路径运行. `Application` 集成与实际管线像素探针的覆盖范围见 [测试与验证](Testing.md).
+[SceneChecks.cpp](../Tests/Scene/SceneChecks.cpp) 覆盖 World 唯一性与所有权, 名称初始化与修改, 句柄共享名称及失效访问, 清理重排后的名称与状态归属, 生命周期, 结构修改, 系统阶段和异常关闭; [SceneRenderChecks.cpp](../Tests/Rendering/SceneRenderChecks.cpp) 验证渲染提取和矩阵快照, 两者都在 CPU 路径运行. `Application` 集成与实际管线像素探针的覆盖范围见 [测试与验证](Testing.md).
 
 后续持久化需要稳定的实体和资产身份, 脚本/组件类型注册, 字段规则及引用恢复, 不把当前 EnTT ID, `ScriptId`, RTTI 名字或地址直接写成长期文件契约. 层级树需要补父子关系, 环检测, 删除和 active 传播规则; 编辑态脚本需要独立的执行策略. 这些能力尚未实现, 不由当前接口名称推断为已支持.

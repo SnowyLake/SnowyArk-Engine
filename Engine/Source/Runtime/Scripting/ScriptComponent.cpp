@@ -1,7 +1,7 @@
-#include <Runtime/Scene/ScriptComponent.h>
+#include <Runtime/Scripting/ScriptComponent.h>
 
 #include <Runtime/Core/Log.h>
-#include <Runtime/Scene/Scene.h>
+#include <Runtime/World/Scene.h>
 
 namespace SnowyArk
 {

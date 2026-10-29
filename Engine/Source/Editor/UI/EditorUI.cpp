@@ -2,7 +2,7 @@
 
 #include <imgui.h>
 
-#include <Runtime/Core/CleanupWait.h>
+#include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/Platform/WindowUI.h>
 

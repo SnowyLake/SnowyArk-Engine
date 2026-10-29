@@ -4,7 +4,7 @@
 #include <typeindex>
 #include <vector>
 
-#include <Runtime/Scene/ScriptComponent.h>
+#include <Runtime/Scripting/ScriptComponent.h>
 
 namespace SnowyArk
 {

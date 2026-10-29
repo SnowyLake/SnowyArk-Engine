@@ -9,7 +9,7 @@
 
 #include <entt/entity/registry.hpp>
 
-#include <Runtime/Scene/Entity.h>
+#include <Runtime/World/Entity.h>
 
 namespace SnowyArk
 {
@@ -41,7 +41,7 @@ private:
     ~Scene() = default;
 
 public:
-    /// Creates Name and internal state/script storage. Transform is opt-in.
+    /// Creates an entity with its name and internal state/script storage. Transform is opt-in.
     Entity CreateEntity(std::string_view name = {});
 
     /// Wraps a live ID from this Scene's registry; IDs from other registries must never be passed here.
@@ -78,6 +78,7 @@ private:
     void RequireEntity(Entity entity) const;
     void RequireStructuralChange(Entity entity) const;
     void RequireStructuralPhase() const;
+    void SetName(Entity entity, std::string_view name);
     void SetActive(Entity entity, bool active);
     bool IsPendingDestroy(Entity entity) const;
     void AddScript(Entity entity, std::unique_ptr<ScriptComponent> instance, std::type_index type);

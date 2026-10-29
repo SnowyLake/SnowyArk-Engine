@@ -1,8 +1,8 @@
-#include <Runtime/Scene/Entity.h>
+#include <Runtime/World/Entity.h>
 
-#include <Runtime/Scene/EntityState.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/ScriptComponent.h>
+#include <Runtime/Scripting/ScriptComponent.h>
+#include <Runtime/World/EntityInfo.h>
+#include <Runtime/World/Scene.h>
 
 namespace SnowyArk
 {
@@ -10,6 +10,17 @@ namespace SnowyArk
 Entity::Entity(const entt::entity handle, Scene& scene)
     : m_Handle(handle), m_Scene(&scene)
 {
+}
+
+std::string_view Entity::GetName() const
+{
+    return GetRegistryForRead().get<EntityInfo>(m_Handle).m_Name;
+}
+
+void Entity::SetName(const std::string_view name)
+{
+    GetRegistryForRead();
+    m_Scene->SetName(*this, name);
 }
 
 void Entity::SetActive(const bool active)
@@ -20,7 +31,7 @@ void Entity::SetActive(const bool active)
 
 bool Entity::IsActiveSelf() const
 {
-    return IsValid() && m_Scene->m_Registry.get<EntityState>(m_Handle).m_ActiveSelf;
+    return IsValid() && m_Scene->m_Registry.get<EntityInfo>(m_Handle).m_ActiveSelf;
 }
 
 bool Entity::IsActiveInHierarchy() const

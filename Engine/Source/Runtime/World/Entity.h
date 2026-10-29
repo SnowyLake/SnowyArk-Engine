@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <string_view>
 #include <type_traits>
 #include <typeindex>
 #include <utility>
@@ -16,8 +17,7 @@ namespace SnowyArk
 class Scene;
 class ScriptComponent;
 class ScriptContainer;
-class EntityState;
-struct Name;
+class EntityInfo;
 
 /// Non-owning handle. The Scene must outlive every use, including IsValid; pending destruction remains valid until cleanup.
 class Entity
@@ -36,12 +36,17 @@ private:
     Entity(entt::entity handle, Scene& scene);
 
 public:
+    /// Borrows the name until renaming, storage rearrangement or entity cleanup. Invalid handles throw.
+    std::string_view GetName() const;
+
+    /// Copies the name without structural changes. Rejects invalid/pending entities and a closing or faulted World.
+    void SetName(std::string_view name);
+
     /// Structural changes require an idle Scene or a queued structural-change callback.
     template <typename T, typename... Args>
     decltype(auto) AddComponent(Args&&... args)
     {
         ValidatePublicComponent<T>();
-        static_assert(!std::is_same_v<std::remove_cv_t<T>, Name>, "Name is created and owned by Scene.");
         auto& registry = GetRegistryForMutation();
         if (registry.all_of<T>(m_Handle))
         {
@@ -80,7 +85,6 @@ public:
     void RemoveComponent()
     {
         ValidatePublicComponent<T>();
-        static_assert(!std::is_same_v<std::remove_cv_t<T>, Name>, "Name is owned by Scene.");
         GetRegistryForMutation().remove<T>(m_Handle);
     }
 
@@ -148,7 +152,7 @@ private:
     static void ValidatePublicComponent()
     {
         static_assert(!std::is_base_of_v<ScriptComponent, T>, "Use the script API for ScriptComponent.");
-        static_assert(!std::is_same_v<std::remove_cv_t<T>, EntityState> && !std::is_same_v<std::remove_cv_t<T>, ScriptContainer>, "Scene owns internal components.");
+        static_assert(!std::is_same_v<std::remove_cv_t<T>, EntityInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptContainer>, "Scene owns internal components.");
     }
 };
 

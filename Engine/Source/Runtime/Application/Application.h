@@ -5,7 +5,7 @@
 
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
-#include <Runtime/RenderPipeline/RenderPipeline.h>
+#include <Runtime/Rendering/RenderPipeline.h>
 #include <Runtime/Shader/ShaderLibrary.h>
 
 namespace SnowyArk

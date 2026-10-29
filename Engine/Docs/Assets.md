@@ -11,11 +11,13 @@
 
 ## 加载边界
 
-本文说明 CPU 资产加载接口及其与 GPU 数据的对应关系. [ImageData](../Source/Runtime/Image/ImageData.h), [MeshData](../Source/Runtime/Mesh/MeshData.h) 和 [ShaderLibrary](../Source/Runtime/Shader/ShaderLibrary.h) 负责 CPU 数据, 不创建 GPU 对象. 上层通过 [GAL](GAL.md) 上传, 同步创建完成后可释放临时 CPU 网格和像素. 当前没有统一资产缓存, 导入数据库, 材质系统或热重载服务.
+本文说明 CPU 资产加载接口及其与 GPU 数据的对应关系. [ImageData](../Source/Runtime/Texture/ImageData.h), [MeshData](../Source/Runtime/Mesh/MeshData.h) 和 [ShaderLibrary](../Source/Runtime/Shader/ShaderLibrary.h) 负责 CPU 数据, 不创建 GPU 对象. 上层通过 [GAL](GAL.md) 上传, 同步创建完成后可释放临时 CPU 网格和像素. 当前没有统一资产缓存, 导入数据库, 材质系统或热重载服务.
 
 `ImageData` 和 `MeshData` 接受原生 `std::filesystem::path`, 支持 Windows Unicode 路径. `ShaderLibrary` 接受 `const char*` 相对路径, 当前示例使用 ASCII 文件名, 没有承诺 UTF-8 路径编码. 各加载器在文件缺失, 大小非法或读取失败时报告错误, 不把零填充数据交给解析器. 构建工具另有中文路径限制, 见 [构建与运行](Building.md#编译与测试).
 
 ## 图像
+
+`Texture` 目录保存纹理相关的 CPU 数据加载代码. `ImageData` 表示解码后的图像, 类型名保留其像素数据含义; GPU 资源由 `GALTexture` 表示.
 
 `ImageData::Load` 读取编码文件后通过 stb_image 内存接口解码, 返回紧密排列的 RGBA8, 首行位于图像顶部, 缺少 alpha 时补 255. 输入必须非空且不超过 `INT_MAX` 字节; 解码失败抛异常, 解码内存用 RAII 释放.
 
@@ -35,7 +37,7 @@
 
 [`MeshVertex`](../Source/Runtime/Mesh/MeshData.h) 为 32 字节: `glm::vec3` 位置在偏移 0, `glm::vec3` 颜色在 12, `glm::vec2` UV 在 24. 管线使用 `sizeof` / `offsetof`, Shader location 为 0/1/2. 布局由类型旁的静态断言和 CPU 字节测试约束; 添加属性时同步修改管线与 Shader.
 
-[`RenderTransforms`](../Source/Runtime/RenderPipeline/RenderTransforms.h) 属于上层 `RenderPipeline`. 三个列主序 `glm::mat4` 按 `model` / `view` / `projection` 排列, 16 字节对齐, 总计 192 字节, 偏移 0/64/128. Slang 使用 `column_major` 和 `mul(projection, mul(view, mul(model, position)))`. 编译后 SPIR-V 可表现为转置矩阵配合向量乘法, 不可仅凭 `RowMajor` 装饰判断 CPU 布局错误; 使用测试中的实际绘制探针验证.
+[`RenderTransforms`](../Source/Runtime/Rendering/RenderTransforms.h) 属于上层 `RenderPipeline`. 三个列主序 `glm::mat4` 按 `model` / `view` / `projection` 排列, 16 字节对齐, 总计 192 字节, 偏移 0/64/128. Slang 使用 `column_major` 和 `mul(projection, mul(view, mul(model, position)))`. 编译后 SPIR-V 可表现为转置矩阵配合向量乘法, 不可仅凭 `RowMajor` 装饰判断 CPU 布局错误; 使用测试中的实际绘制探针验证.
 
 示例采用右手坐标系和 0 到 1 深度范围, 使用 `lookAtRH` / `perspectiveRH_ZO`, 不依赖 GLM 默认配置. 模型矩阵直接使用 `Scene` 的 `Transform::localToWorld`, 相机暂固定在 `(2, 2, 2)`, 看向原点, Z 轴向上. `RenderTransforms::Create` 拒绝非有限矩阵和零 extent. RenderPipeline 每个成功渲染帧创建一次共享的视图与投影, 随后用 `SetModel` 校验并替换各对象的模型矩阵; 校验失败保留原值. 模型视口通过负 height 翻转 Y, 投影矩阵不额外翻转; 全屏合成使用正高度 viewport 与对应 UV.
 

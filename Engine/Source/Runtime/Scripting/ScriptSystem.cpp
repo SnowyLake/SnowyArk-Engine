@@ -1,12 +1,12 @@
-#include <Runtime/Scene/ScriptSystem.h>
+#include <Runtime/Scripting/ScriptSystem.h>
 
 #include <algorithm>
 #include <utility>
 
-#include <Runtime/Scene/EntityState.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/ScriptContainer.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/Scripting/ScriptContainer.h>
+#include <Runtime/World/EntityInfo.h>
+#include <Runtime/World/Scene.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {
@@ -98,9 +98,9 @@ void ScriptSystem::Cleanup(World& world)
     auto& scene = world.GetScene();
     m_DestroyScripts.clear();
     m_DestroyEntities.clear();
-    for (const auto handle : scene.m_Registry.view<EntityState, ScriptContainer>())
+    for (const auto handle : scene.m_Registry.view<EntityInfo, ScriptContainer>())
     {
-        const bool destroyEntity = scene.m_Registry.get<EntityState>(handle).m_PendingDestroy;
+        const bool destroyEntity = scene.m_Registry.get<EntityInfo>(handle).m_PendingDestroy;
         if (destroyEntity)
         {
             m_DestroyEntities.push_back(handle);

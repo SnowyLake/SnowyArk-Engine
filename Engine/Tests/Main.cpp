@@ -22,9 +22,9 @@
 #include <glm/vec4.hpp>
 
 #include <Runtime/Application/Application.h>
-#include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
+#include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/FrameBegin.h>
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALCommandBuffer.h>
@@ -34,16 +34,16 @@
 #include <Runtime/GAL/GALSampler.h>
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/GALTexture.h>
-#include <Runtime/Image/ImageData.h>
 #include <Runtime/Mesh/MeshData.h>
 #include <Runtime/Platform/Window.h>
-#include <Runtime/RenderPipeline/RenderPipeline.h>
-#include <Runtime/RenderPipeline/RenderTransforms.h>
-#include <Runtime/Scene/MeshRenderer.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/Transform.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/Rendering/MeshRenderer.h>
+#include <Runtime/Rendering/RenderPipeline.h>
+#include <Runtime/Rendering/RenderTransforms.h>
 #include <Runtime/Shader/ShaderLibrary.h>
+#include <Runtime/Texture/ImageData.h>
+#include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Scene.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {

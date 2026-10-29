@@ -1,4 +1,4 @@
-#include <Runtime/RenderPipeline/RenderPipeline.h>
+#include <Runtime/Rendering/RenderPipeline.h>
 
 #include <span>
 #include <utility>
@@ -11,12 +11,12 @@
 #include <Runtime/GAL/GALPipelineState.h>
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/GraphicsTypes.h>
-#include <Runtime/Image/ImageData.h>
-#include <Runtime/RenderPipeline/RenderTransforms.h>
-#include <Runtime/Scene/MeshRenderer.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/Transform.h>
+#include <Runtime/Rendering/MeshRenderer.h>
+#include <Runtime/Rendering/RenderTransforms.h>
 #include <Runtime/Shader/ShaderLibrary.h>
+#include <Runtime/Texture/ImageData.h>
+#include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Scene.h>
 
 namespace SnowyArk
 {

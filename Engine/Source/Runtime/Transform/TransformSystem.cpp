@@ -1,10 +1,10 @@
-#include <Runtime/Scene/TransformSystem.h>
+#include <Runtime/Transform/TransformSystem.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/Transform.h>
+#include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Scene.h>
 
 namespace SnowyArk
 {

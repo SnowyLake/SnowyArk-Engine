@@ -8,9 +8,9 @@
 #include <utility>
 #include <vector>
 
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/ScriptSystem.h>
-#include <Runtime/Scene/System.h>
+#include <Runtime/Scripting/ScriptSystem.h>
+#include <Runtime/World/Scene.h>
+#include <Runtime/World/System.h>
 
 namespace SnowyArk
 {

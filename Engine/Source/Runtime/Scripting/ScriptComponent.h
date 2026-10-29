@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include <Runtime/Scene/Entity.h>
+#include <Runtime/World/Entity.h>
 
 namespace SnowyArk
 {

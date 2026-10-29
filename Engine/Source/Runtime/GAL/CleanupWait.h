@@ -11,7 +11,8 @@ class CleanupWait
 {
 public:
     /// Runs a GPU wait during cleanup. Never throws; writes a best-effort stderr diagnostic and returns false on failure.
-    template <typename WaitFn> static bool TryWait(WaitFn&& wait) noexcept
+    template <typename WaitFn>
+    static bool TryWait(WaitFn&& wait) noexcept
     {
         try
         {

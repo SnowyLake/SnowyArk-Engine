@@ -99,8 +99,8 @@ MSVC + Ninja 使用 CMake 原生 `/showIncludes` 依赖记录. 构建入口在 `
 ```powershell
 $clangFormat = Join-Path $env:VSINSTALLDIR 'VC\Tools\Llvm\x64\bin\clang-format.exe'
 $files = @(
-    'Engine\Source\Runtime\Scene\Entity.h'
-    'Engine\Source\Runtime\Scene\Entity.cpp'
+    'Engine\Source\Runtime\World\Entity.h'
+    'Engine\Source\Runtime\World\Entity.cpp'
 )
 & $clangFormat --version
 & $clangFormat --dry-run --Werror $files

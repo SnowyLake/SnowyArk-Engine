@@ -1,9 +1,9 @@
-#include <Runtime/Scene/World.h>
+#include <Runtime/World/World.h>
 
 #include <cmath>
 
 #include <Runtime/Core/Log.h>
-#include <Runtime/Scene/TransformSystem.h>
+#include <Runtime/Transform/TransformSystem.h>
 
 namespace SnowyArk
 {

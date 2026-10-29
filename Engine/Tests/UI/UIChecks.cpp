@@ -12,13 +12,12 @@
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/GALTexture.h>
 #include <Runtime/Platform/Window.h>
-#include <Runtime/RenderPipeline/RenderPipeline.h>
-#include <Runtime/Scene/MeshRenderer.h>
-#include <Runtime/Scene/Name.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/ScriptComponent.h>
-#include <Runtime/Scene/Transform.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/Rendering/MeshRenderer.h>
+#include <Runtime/Rendering/RenderPipeline.h>
+#include <Runtime/Scripting/ScriptComponent.h>
+#include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Scene.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {
@@ -215,7 +214,7 @@ void TestRunner::RunApplicationUIChecks(Window& window)
     RequireThrows([&] { application.GetSwapChain(); }, "Swapchain borrow is rejected after runtime shutdown");
     RequireThrows([&] { application.GetWorld(); }, "Scene borrow is rejected after runtime shutdown");
     Require(application.Initialize(window), "Application reinitializes after scene and rendering shutdown");
-    Require(application.GetWorld().GetScene().GetRegistry().view<Name>().empty(), "Reinitialization owns a new empty Scene");
+    Require(application.GetWorld().GetScene().GetRegistry().storage<entt::entity>().free_list() == 0, "Reinitialization owns a new empty Scene");
     application.Tick(0.0f);
     application.Shutdown();
 }

@@ -14,12 +14,11 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <Runtime/Core/Log.h>
-#include <Runtime/Scene/MeshRenderer.h>
-#include <Runtime/Scene/Name.h>
-#include <Runtime/Scene/Scene.h>
-#include <Runtime/Scene/ScriptComponent.h>
-#include <Runtime/Scene/Transform.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/Rendering/MeshRenderer.h>
+#include <Runtime/Scripting/ScriptComponent.h>
+#include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Scene.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {
@@ -263,14 +262,29 @@ private:
         TestRunner::Require(!empty.IsValid() && !empty.HasComponent<Transform>() && !empty.IsActiveSelf(), "Default entity is an empty borrowed handle");
         TestRunner::RequireThrows([&] { empty.GetComponent<Transform>(); }, "Get on an empty entity rejects access");
         TestRunner::RequireThrows([&] { empty.AddComponent<Transform>(); }, "Add on an empty entity rejects access");
+        TestRunner::RequireThrows([&] { empty.GetName(); }, "Reading the name of an empty entity is rejected");
+        TestRunner::RequireThrows([&] { empty.SetName("Invalid"); }, "Renaming an empty entity is rejected");
         World sceneWorld;
         auto& scene = sceneWorld.GetScene();
         auto entity = scene.CreateEntity("Named");
         TestRunner::Require(entity.IsValid() && entity.IsActiveInHierarchy() && !entity.HasComponent<Transform>(), "Scene creates active entities without an implicit Transform");
-        TestRunner::Require(entity.GetComponent<Name>().value == "Named", "Name is initialized by Scene");
+        TestRunner::Require(entity.GetName() == "Named", "Name is initialized by Scene");
+        static_assert(std::is_same_v<decltype(std::as_const(entity).GetName()), std::string_view>);
         TestRunner::Require(scene.GetEntity(entity.GetHandle()) == entity, "Systems can wrap IDs obtained from their own registry");
-        entity.GetComponent<Name>().value = "Renamed";
-        TestRunner::Require(entity.GetComponent<Name>().value == "Renamed", "Name data remains editable");
+        auto alias = entity;
+        std::string input = "Renamed";
+        alias.SetName(input);
+        input.assign("Changed input");
+        TestRunner::Require(entity.GetName() == "Renamed" && alias.GetName() == entity.GetName(), "Copied handles share an owned name independent of the input");
+        alias.SetName(entity.GetName().substr(2, 3));
+        TestRunner::Require(entity.GetName() == "nam", "Renaming supports a substring of the current name");
+        entity.SetName({});
+        TestRunner::Require(entity.GetName().empty(), "Names may be empty");
+        entity.SetName(std::string_view("A\0B", 3));
+        TestRunner::Require(entity.GetName() == std::string_view("A\0B", 3), "Names preserve the string view length");
+        entity.SetName("Renamed");
+        auto survivor = scene.CreateEntity("Survivor");
+        survivor.SetActive(false);
         entity.AddComponent<Transform>();
         TestRunner::Require(entity.TryGetComponent<Transform>() != nullptr && entity.GetComponent<Transform>().scale == glm::vec3(1.0f), "Components have deterministic defaults");
         TestRunner::RequireThrows([&] { entity.AddComponent<Transform>(); }, "Duplicate data components are rejected");
@@ -288,15 +302,29 @@ private:
         scene.DestroyEntity(entity);
         scene.DestroyEntity(entity);
         TestRunner::Require(entity.IsValid() && entity.IsPendingDestroy() && !entity.IsActiveInHierarchy(), "Pending entities remain readable but stop participating");
-        TestRunner::Require(entity.GetComponent<Name>().value == "Renamed", "Pending entity data remains available until cleanup");
+        TestRunner::Require(entity.GetName() == "Renamed", "Pending entity names remain readable until cleanup");
+        TestRunner::RequireThrows([&] { entity.SetName("Rejected"); }, "Pending entities reject renaming");
+        TestRunner::Require(entity.GetName() == "Renamed", "Rejected renaming preserves the name");
         TestRunner::RequireThrows([&] { entity.AddComponent<Transform>(); }, "Pending entities reject structural additions");
         sceneWorld.Update(0.0f);
-        TestRunner::Require(!entity.IsValid() && entity.TryGetComponent<Name>() == nullptr, "Cleanup invalidates the complete entity handle");
+        TestRunner::Require(survivor.GetName() == "Survivor" && !survivor.IsActiveSelf() && !survivor.IsPendingDestroy(),
+                            "Cleanup preserves another entity's name and state when storage is rearranged");
+        survivor.SetName("Inactive survivor");
+        TestRunner::Require(!survivor.IsActiveSelf(), "Renaming preserves the entity's inactive state");
+        survivor.SetActive(true);
+        TestRunner::Require(survivor.GetName() == "Inactive survivor" && survivor.IsActiveInHierarchy(), "Activation preserves the entity's name");
+        TestRunner::Require(!entity.IsValid(), "Cleanup invalidates the complete entity handle");
+        TestRunner::RequireThrows([&] { entity.GetName(); }, "Reading a cleaned entity name is rejected");
+        TestRunner::RequireThrows([&] { entity.SetName("Rejected"); }, "Renaming a cleaned entity is rejected");
         const auto replacement = scene.CreateEntity();
         TestRunner::Require(replacement.IsValid() && !entity.IsValid() && entity != replacement, "Entity reuse does not revive an old generation");
+        TestRunner::Require(replacement.GetName().empty(), "A new entity defaults to an empty name");
+        TestRunner::RequireThrows([&] { entity.SetName("Stale"); }, "Stale handles cannot rename a replacement entity");
+        TestRunner::Require(replacement.GetName().empty(), "Rejected stale writes preserve the replacement name");
         TestRunner::RequireThrows([&] { scene.DestroyEntity(entity); }, "Destroy rejects a stale generation");
         sceneWorld.Shutdown();
         TestRunner::Require(sceneWorld.IsClosed() && !replacement.IsValid(), "Closed but live Scene safely reports invalid handles");
+        TestRunner::RequireThrows([&] { replacement.GetName(); }, "Closed Scene rejects name reads");
         TestRunner::RequireThrows([&] { scene.CreateEntity(); }, "Closed Scene rejects creation");
         sceneWorld.Shutdown();
     }
@@ -415,7 +443,8 @@ private:
                 auto owner = script.GetEntity();
                 owner.RemoveScript<ProbeScript<0>>();
                 owner.RemoveScript<ProbeScript<1>>();
-                TestRunner::Require(owner.IsValid() && owner.HasComponent<Name>(), "Self removal preserves data throughout the callback");
+                owner.SetName("Renamed during Update");
+                TestRunner::Require(owner.IsValid() && owner.GetName() == "Renamed during Update", "Self removal preserves name access and nonstructural writes throughout the callback");
             }
         };
         sceneWorld.Update(0.1f);
@@ -743,6 +772,8 @@ private:
             };
             TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "Ordinary lifecycle callback failure propagates");
             TestRunner::Require(sceneWorld.IsFaulted(), "Callback failure faults the World");
+            TestRunner::Require(entity.GetName().empty(), "Faulted World keeps names readable before cleanup");
+            TestRunner::RequireThrows([&] { entity.SetName("Rejected"); }, "Faulted World rejects renaming");
             TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "Faulted World cannot retry a partially executed frame");
             sceneWorld.Shutdown();
             sceneWorld.Shutdown();
@@ -806,7 +837,8 @@ private:
                 if (event == "Update")
                 {
                     sceneWorld.Shutdown();
-                    TestRunner::Require(script.GetEntity().HasComponent<Name>() && a.releases == 0, "Shutdown requested inside callback does not destroy the active stack");
+                    TestRunner::Require(script.GetEntity().GetName().empty() && a.releases == 0, "Shutdown requested inside callback preserves name access and the active stack");
+                    TestRunner::RequireThrows([&] { script.GetEntity().SetName("Rejected"); }, "A shutdown request immediately rejects renaming");
                     if (throwAfterRequest)
                     {
                         throw std::runtime_error("Expected failure after requesting shutdown");

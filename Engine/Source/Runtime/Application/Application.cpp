@@ -2,13 +2,13 @@
 
 #include <memory>
 
-#include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
+#include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/Platform/Window.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {

@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include <Runtime/Core/CleanupWait.h>
 #include <Runtime/Core/Log.h>
+#include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/FrameBegin.h>
 #include <Runtime/GAL/GALBuffer.h>
 #include <Runtime/GAL/GALPipelineState.h>

@@ -1,13 +1,11 @@
-#include <Runtime/Scene/Scene.h>
+#include <Runtime/World/Scene.h>
 
-#include <string>
 #include <utility>
 
 #include <Runtime/Core/Log.h>
-#include <Runtime/Scene/EntityState.h>
-#include <Runtime/Scene/Name.h>
-#include <Runtime/Scene/ScriptContainer.h>
-#include <Runtime/Scene/World.h>
+#include <Runtime/Scripting/ScriptContainer.h>
+#include <Runtime/World/EntityInfo.h>
+#include <Runtime/World/World.h>
 
 namespace SnowyArk
 {
@@ -23,8 +21,7 @@ Entity Scene::CreateEntity(const std::string_view name)
     const auto handle = m_Registry.create();
     try
     {
-        m_Registry.emplace<Name>(handle, std::string(name));
-        m_Registry.emplace<EntityState>(handle);
+        m_Registry.emplace<EntityInfo>(handle).m_Name.assign(name);
         m_Registry.emplace<ScriptContainer>(handle);
     }
     catch (...)
@@ -46,7 +43,7 @@ void Scene::DestroyEntity(const Entity entity)
 {
     RequireMutable();
     RequireEntity(entity);
-    m_Registry.get<EntityState>(entity.GetHandle()).m_PendingDestroy = true;
+    m_Registry.get<EntityInfo>(entity.GetHandle()).m_PendingDestroy = true;
 }
 
 bool Scene::IsValid(const Entity entity) const
@@ -60,8 +57,8 @@ bool Scene::IsActive(const entt::entity handle) const
     {
         return false;
     }
-    const auto& state = m_Registry.get<EntityState>(handle);
-    return state.m_ActiveSelf && !state.m_PendingDestroy;
+    const auto& info = m_Registry.get<EntityInfo>(handle);
+    return info.m_ActiveSelf && !info.m_PendingDestroy;
 }
 
 World& Scene::GetWorld()
@@ -132,6 +129,17 @@ void Scene::RequireStructuralPhase() const
     m_World.RequireStructuralPhase();
 }
 
+void Scene::SetName(const Entity entity, const std::string_view name)
+{
+    RequireMutable();
+    RequireEntity(entity);
+    if (IsPendingDestroy(entity))
+    {
+        Log::Fatal("Cannot rename an entity pending destruction.");
+    }
+    m_Registry.get<EntityInfo>(entity.GetHandle()).m_Name.assign(name);
+}
+
 void Scene::SetActive(const Entity entity, const bool active)
 {
     RequireMutable();
@@ -140,12 +148,12 @@ void Scene::SetActive(const Entity entity, const bool active)
     {
         Log::Fatal("Cannot activate an entity pending destruction.");
     }
-    m_Registry.get<EntityState>(entity.GetHandle()).m_ActiveSelf = active;
+    m_Registry.get<EntityInfo>(entity.GetHandle()).m_ActiveSelf = active;
 }
 
 bool Scene::IsPendingDestroy(const Entity entity) const
 {
-    return m_Registry.get<EntityState>(entity.GetHandle()).m_PendingDestroy;
+    return m_Registry.get<EntityInfo>(entity.GetHandle()).m_PendingDestroy;
 }
 
 void Scene::AddScript(const Entity entity, std::unique_ptr<ScriptComponent> instance, const std::type_index type)
