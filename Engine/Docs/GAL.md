@@ -19,6 +19,8 @@
 
 ## 帧与生命周期
 
+swapchain 固定使用 FIFO 呈现, 按显示刷新节奏消费呈现队列, 避免无帧率限制的 Mailbox 循环持续替换待显示帧. FIFO 是 Vulkan 要求支持的呈现模式, 具体队列行为见 [Vulkan 呈现模式](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentModeKHR.html). 当前没有公开的呈现模式或帧率上限选项; FIFO 同步呈现可能增加排队延迟, CPU 循环频率也不等于实际显示帧率.
+
 `BeginFrame` 返回借用的命令缓冲, 有效期截止到本次 EndFrame, 下一次 BeginFrame, swapchain 重建或设备关闭. 返回空指针表示跳帧, 不得继续录制或 EndFrame. `GetFrameIndex` 是已经等待前次 GPU 使用完成的帧槽, 不是 swapchain image index, 也不是跨帧保存的写入许可.
 
 Acquire Suboptimal 仍完成本帧并消费 semaphore, 在呈现后重建. OutOfDate 或零尺寸跳帧不重置提交 fence, 重建请求保留到窗口恢复. 传入 oldSwapchain 的创建失败可能使旧链退役, 异常后只能清理, 不能继续绘制.

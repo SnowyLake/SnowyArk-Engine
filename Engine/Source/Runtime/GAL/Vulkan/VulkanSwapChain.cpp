@@ -43,31 +43,6 @@ void VulkanSwapChain::Resize(const uint32_t width, const uint32_t height)
     RecreateIfNeeded();
 }
 
-vk::SwapchainKHR VulkanSwapChain::GetHandle() const
-{
-    return *m_Swapchain;
-}
-
-uint32_t VulkanSwapChain::GetImageCount() const
-{
-    return static_cast<uint32_t>(m_Images.size());
-}
-
-vk::Image VulkanSwapChain::GetImage(const uint32_t index) const
-{
-    return m_Images[index];
-}
-
-vk::ImageView VulkanSwapChain::GetImageView(const uint32_t index) const
-{
-    return *m_ImageViews[index];
-}
-
-vk::Extent2D VulkanSwapChain::GetVkExtent() const
-{
-    return m_Extent;
-}
-
 SwapChainAcquireResult VulkanSwapChain::AcquireNextImage(const vk::Semaphore imageAvailableSemaphore)
 {
     try
@@ -106,11 +81,35 @@ bool VulkanSwapChain::RecreateIfNeeded()
     return !m_NeedsRecreation && m_Swapchain != nullptr && m_Extent.width > 0 && m_Extent.height > 0;
 }
 
+vk::SwapchainKHR VulkanSwapChain::GetHandle() const
+{
+    return *m_Swapchain;
+}
+
+uint32_t VulkanSwapChain::GetImageCount() const
+{
+    return static_cast<uint32_t>(m_Images.size());
+}
+
+vk::Image VulkanSwapChain::GetImage(const uint32_t index) const
+{
+    return m_Images[index];
+}
+
+vk::ImageView VulkanSwapChain::GetImageView(const uint32_t index) const
+{
+    return *m_ImageViews[index];
+}
+
+vk::Extent2D VulkanSwapChain::GetVkExtent() const
+{
+    return m_Extent;
+}
+
 void VulkanSwapChain::Create(const uint32_t width, const uint32_t height)
 {
     const vk::SurfaceCapabilitiesKHR capabilities = m_PhysicalDevice->getSurfaceCapabilitiesKHR(**m_Surface);
     const vk::SurfaceFormatKHR surfaceFormat = VulkanUtils::RequireSwapSurfaceFormat(m_PhysicalDevice->getSurfaceFormatsKHR(**m_Surface));
-    const vk::PresentModeKHR presentMode = ChooseSwapPresentMode(m_PhysicalDevice->getSurfacePresentModesKHR(**m_Surface));
     const vk::Extent2D extent = ChooseSwapExtent(capabilities, width, height);
     if (extent.width == 0 || extent.height == 0)
     {
@@ -134,7 +133,8 @@ void VulkanSwapChain::Create(const uint32_t width, const uint32_t height)
         .pQueueFamilyIndices = concurrent ? queueFamilies : nullptr,
         .preTransform = capabilities.currentTransform,
         .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-        .presentMode = presentMode,
+        // Pace submissions to the display instead of continuously replacing queued frames.
+        .presentMode = vk::PresentModeKHR::eFifo,
         .clipped = vk::True,
         .oldSwapchain = (m_Swapchain != nullptr) ? *m_Swapchain : vk::SwapchainKHR {},
     };
@@ -162,16 +162,7 @@ void VulkanSwapChain::Create(const uint32_t width, const uint32_t height)
     m_Extent = extent;
     m_Format = surfaceFormat.format;
     m_NeedsRecreation = false;
-    Log::Info("Created swapchain ({}x{}, {} images, format {}).", m_Extent.width, m_Extent.height, m_Images.size(), static_cast<int32_t>(m_Format));
-}
-
-vk::PresentModeKHR VulkanSwapChain::ChooseSwapPresentMode(const std::vector<vk::PresentModeKHR>& presentModes)
-{
-    if (const auto found = std::ranges::find(presentModes, vk::PresentModeKHR::eMailbox); found != presentModes.end())
-    {
-        return *found;
-    }
-    return vk::PresentModeKHR::eFifo;
+    Log::Info("Created swapchain ({}x{}, {} images, format {}, FIFO presentation).", m_Extent.width, m_Extent.height, m_Images.size(), static_cast<int32_t>(m_Format));
 }
 
 vk::Extent2D VulkanSwapChain::ChooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities, const uint32_t width, const uint32_t height)
