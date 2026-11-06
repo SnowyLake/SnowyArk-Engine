@@ -19,7 +19,7 @@ MSVC 需要英文编译器资源. 在 Visual Studio Installer 的 Language packs
 
 安装 vcpkg 并将环境变量 `VCPKG_ROOT` 指向其根目录, 该目录下应存在 `scripts/buildsystems/vcpkg.cmake`. MSVC 开发者终端可能会把此变量改成 Visual Studio 自带的 vcpkg; 使用其他克隆时, 在初始化开发者环境之后重新设置. 共享 preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式.
 
-构建入口为 [Engine/CMakeLists.txt](../CMakeLists.txt), 共享配置为 [CMakePresets.json](../CMakePresets.json), 依赖清单为 [vcpkg.json](../vcpkg.json). `shader-slang` 作为 host 依赖提供 Shader 编译工具. Debug 配置在 `project()` 前自动启用清单的 `validation` feature, 获取 `vulkan-validationlayers`; Release 不启用此 feature. ImGui 启用 `glfw-binding` 和 `vulkan-binding`.
+构建入口为 [Engine/CMakeLists.txt](../CMakeLists.txt), 共享配置为 [CMakePresets.json](../CMakePresets.json), 依赖清单为 [vcpkg.json](../vcpkg.json). `shader-slang` 作为 host 依赖提供 Shader 编译工具. Debug 配置在 `project()` 前自动启用清单的 `validation` feature, 获取 `vulkan-validationlayers`; Release 不启用此 feature. ImGui 启用 `docking-experimental`, `glfw-binding` 和 `vulkan-binding`, 编辑器另使用 ImGuizmo.
 
 ### 依赖版本与部署
 
@@ -69,7 +69,7 @@ Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/
    ./Build/Develop/Source/Editor/SnowyArkEditor.exe
    ```
 
-   窗口分为 Hierarchy, Scene 和 Inspector 三栏, 顶部是菜单, Scene 下方是 Console. 在左侧选择三个示例对象之一, 右侧可修改名称, 切换 Active, 编辑 Transform; 中央画面即时更新. 数值可拖动或 Ctrl+单击键入, XYZ 按钮可复位对应分量. 在 Hierarchy 空白处右键可新建实体, 对象行右键可删除; Inspector 的 Add Component 添加组件, 各组件的 `...` 菜单可移除组件. 栏间和 Console 分隔线均可拖动. 修改只保留在当前内存场景, 详细行为见 [编辑器 UI](Architecture.md#编辑器-ui). Release 使用对应目录. 程序按可执行文件位置查找资产, 不依赖启动工作目录; 移动程序时须保留旁边的资产目录和许可, 见 [源资产与许可](Assets.md#源资产与许可).
+   默认布局在左侧显示 Hierarchy, 右侧显示 Inspector, 中央显示 Scene 和 Console. 在 Hierarchy 选择三个示例对象之一, 即可在 Inspector 修改名称, Active 和 Transform, 或在 Scene 使用 Gizmo. 数值可拖动或 Ctrl+单击键入, XYZ 按钮可复位对应分量. Hierarchy 空白处右键可新建实体, 对象行右键可删除; Inspector 的 Add Component 添加组件, 各组件的 `...` 菜单可移除组件. 面板可以停靠或关闭, `Window` 菜单可恢复或重置布局. 场景修改只保留在内存中; 导航, Gizmo 和布局保存的操作见 [编辑器 UI](Architecture.md#编辑器-ui). Release 使用对应目录. 程序按可执行文件位置查找资产, 不依赖启动工作目录; 移动程序时须保留旁边的资产目录和许可, 见 [源资产与许可](Assets.md#源资产与许可).
 
 ### 缓存与增量构建
 
@@ -160,7 +160,7 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 ### 源文件与目标
 
 - Runtime, Editor, EditorUI 和 Tests 用 `GLOB_RECURSE CONFIGURE_DEPENDS` 收集各自范围内的 `.cpp` 和 `.h`. Runtime 排除 `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/`, Editor 可执行目标排除 `Editor/UI/`; `SnowyArkEditorUI` 单独收集这三个目录. 新增普通源文件不需要逐项登记. 收集不扫描整个 `Source/`, ThirdParty, 资产或构建目录. Slang 源文件在 `Engine/Assets/Shaders/`, 由 `Engine/CMake/Shaders.cmake` 显式登记并调用 `slangc`.
-- Editor 与 Tests 的共同模型, 纹理和 Shader 由 `CMake/Assets.cmake` 部署, 同时将适配代码的 Hazel 许可证与来源说明复制到程序旁的 `Licenses/Hazel/`; 测试专用资产留在 Tests 目标. 每次构建执行 `copy_if_different`, 保证资产和许可修改或删除副本后无需重新链接即可部署.
+- Editor 与 Tests 的共同模型, 纹理和 Shader 由 `CMake/Assets.cmake` 部署, 同时将 Hazel 许可证与来源说明以及 ImGui, ImGuizmo 许可证复制到程序旁的 `Licenses/`; 测试专用资产留在 Tests 目标. 每次构建执行 `copy_if_different`, 保证资产和许可修改或删除副本后无需重新链接即可部署.
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
 
@@ -185,9 +185,9 @@ Runtime 的依赖声明位于 [Source/Runtime/CMakeLists.txt](../Source/Runtime/
 
 清单关闭 spdlog 的默认 features, 仅保留 `tz-offset`; 当前 port 在未启用 `fmt` feature 时自动设置 `SPDLOG_USE_STD_FORMAT`, 因而使用 C++20 `std::format`, 不依赖 fmt. 引擎不单独定义该宏, 以免与编译好的 spdlog 配置不一致. 下游不需要包含 spdlog 头文件; Windows DLL 部署由 CMake / vcpkg 处理.
 
-`SnowyArkEditorUI` 公开链接 `SnowyArk`, 私有链接 `imgui::imgui`, GLFW 和 Vulkan. 可执行编辑器通过它使用 UI, Runtime 核心库不链接 ImGui. Tests 链接 EditorUI, 并因测试检查 ImGui context 和绘制数据而私有链接 ImGui.
+`SnowyArkEditorUI` 公开链接 `SnowyArk`, 私有链接 `imgui::imgui`, `imguizmo::imguizmo`, GLFW 和 Vulkan. 可执行编辑器通过它使用 UI, Runtime 核心库不链接 ImGui 或 ImGuizmo. Tests 链接 EditorUI, 并因测试检查 ImGui context 和绘制数据而私有链接 ImGui.
 
-ImGui 查找位于 Editor 构建入口, 使用清单固定的官方 port, 不维护本地补丁或 overlay port. 整个 Engine 的构建入口仍配置 Editor 并安装清单中的 ImGui; 当前没有仅配置 Runtime 的开关. 从未安装 ImGui 的旧构建树升级时, 完整重编译两套配置.
+ImGui 和 ImGuizmo 查找位于 Editor 构建入口, 使用清单固定的官方 port, 不维护本地补丁或 overlay port. 整个 Engine 的构建入口仍配置 Editor 并安装这两项依赖; 当前没有仅配置 Runtime 的开关. 变更依赖配置后应重新配置并构建两套配置.
 
 ### 工具与版本一致性
 

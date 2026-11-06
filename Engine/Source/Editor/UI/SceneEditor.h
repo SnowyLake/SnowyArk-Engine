@@ -1,13 +1,18 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
 #include <Editor/UI/EditorConsole.h>
+#include <Editor/UI/SceneViewport.h>
 #include <Runtime/GAL/GraphicsTypes.h>
 #include <Runtime/World/Entity.h>
+
+struct ImGuiContext;
+struct ImTextureData;
 
 namespace SnowyArk
 {
@@ -25,13 +30,27 @@ private:
     bool m_NameEditing = false;
     bool m_RotationEditing = false;
     EditorConsole m_Console;
-    float m_ConsoleHeight = 170.0f;
+    SceneViewport m_Viewport;
+    ImGuiContext* m_Context = nullptr;
+    std::filesystem::path m_LayoutPath;
+    bool m_ShowHierarchy = true;
+    bool m_ShowScene = true;
+    bool m_ShowInspector = true;
     bool m_ShowConsole = true;
+    bool m_ResetLayout = false;
     bool m_CloseRequested = false;
 
 public:
+    SceneEditor();
+    SceneEditor(const SceneEditor&) = delete;
+    SceneEditor& operator=(const SceneEditor&) = delete;
+    ~SceneEditor();
+
+    void LoadLayout(const std::filesystem::path& path);
+    void SaveLayout();
     /// Draw before World::Update. Returns the Scene content rectangle in framebuffer pixels, including an explicit empty region.
-    Rect2D Draw(Scene& scene);
+    Rect2D Draw(Scene& scene, ImTextureData* sceneTexture = nullptr);
+    const RenderView& GetRenderView() const;
 
     /// Clear before replacing or destroying the borrowed Scene.
     void ClearSelection();

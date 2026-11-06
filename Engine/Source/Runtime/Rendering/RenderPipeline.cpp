@@ -83,14 +83,7 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
         device.CreateGraphicsPipeline({ .shaderSpirv = shaders.GetSpirv("Passes/Composite.spv"), .colorFormat = swapChain.GetColorFormat(), .resourceBindings = std::span { &compositionLayout, 1 } });
     auto compositionSampler = device.CreateSampler({ .addressU = SamplerAddressMode::ClampToEdge, .addressV = SamplerAddressMode::ClampToEdge });
 
-    std::vector<FrameResources> frames;
-    frames.reserve(device.GetFrameCount());
-    for (uint32_t index = 0; index < device.GetFrameCount(); ++index)
-    {
-        FrameResources frame;
-        UpdateFrameTargets(device, frame, swapChain.GetExtent(), *compositionPipeline, *compositionSampler);
-        frames.push_back(std::move(frame));
-    }
+    std::vector<FrameResources> frames(device.GetFrameCount());
 
     m_VertexBuffer = std::move(vertexBuffer);
     m_IndexBuffer = std::move(indexBuffer);
@@ -106,16 +99,24 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
 }
 
 void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay,
-                            const std::optional<Rect2D> sceneViewport)
+                            const std::optional<Rect2D> sceneViewport, const std::optional<RenderView> renderView, const SceneOutput& sceneOutput)
 {
-    const Rect2D rect = ClipSceneViewport(sceneViewport, swapChain.GetExtent());
+    const Rect2D rect = sceneOutput && sceneViewport ? Rect2D { .width = sceneViewport->width, .height = sceneViewport->height } : ClipSceneViewport(sceneViewport, swapChain.GetExtent());
     auto& frame = m_Frames.at(commandBuffer.GetFrameIndex());
     constexpr Color clearColor { .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1.0f };
     if (rect.width != 0 && rect.height != 0)
     {
         const Extent2D extent { .width = rect.width, .height = rect.height };
         CollectModels(scene, m_Models);
-        UpdateFrameTargets(device, frame, extent, *m_CompositionPipeline, *m_CompositionSampler);
+        if (frame.color == nullptr || frame.color->GetExtent().width != extent.width || frame.color->GetExtent().height != extent.height)
+        {
+            auto color = device.CreateTexture({ .extent = extent, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
+            auto depth = device.CreateTexture({ .extent = extent, .format = device.GetDepthFormat(), .usage = TextureUsage::DepthAttachment });
+            // This slot has completed; release its old descriptor before replacing the texture it borrows.
+            frame.composition.reset();
+            frame.color = std::move(color);
+            frame.depth = std::move(depth);
+        }
         while (frame.objects.size() < m_Models.size())
         {
             auto uniforms = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(RenderTransforms) });
@@ -124,7 +125,7 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
             auto resources = device.CreateResourceSet(*m_Pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
             frame.objects.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources) });
         }
-        auto transforms = RenderTransforms::Create(glm::mat4(1.0f), extent);
+        auto transforms = RenderTransforms::CreateWithView(glm::mat4(1.0f), renderView ? *renderView : RenderView::CreateDefault(extent));
         for (size_t index = 0; index < m_Models.size(); ++index)
         {
             transforms.SetModel(m_Models[index]);
@@ -148,11 +149,20 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
         }
         commandBuffer.EndRendering();
         commandBuffer.TransitionTexture(*frame.color, TextureState::ShaderRead);
+        if (sceneOutput)
+        {
+            sceneOutput(*frame.color, commandBuffer.GetFrameIndex());
+        }
     }
     commandBuffer.TransitionToColorTarget();
     commandBuffer.BeginRendering({ .color = { .clearValue = clearColor } });
-    if (rect.width != 0 && rect.height != 0)
+    if (!sceneOutput && rect.width != 0 && rect.height != 0)
     {
+        if (frame.composition == nullptr)
+        {
+            const SampledTextureBinding binding { .binding = 1, .texture = frame.color.get(), .sampler = m_CompositionSampler.get() };
+            frame.composition = device.CreateResourceSet(*m_CompositionPipeline, {}, std::span { &binding, 1 });
+        }
         commandBuffer.SetPipeline(*m_CompositionPipeline);
         commandBuffer.SetResourceSet(*frame.composition);
         commandBuffer.SetViewport({ .x = static_cast<float>(rect.x), .y = static_cast<float>(rect.y), .width = static_cast<float>(rect.width), .height = static_cast<float>(rect.height) });
@@ -209,23 +219,6 @@ void RenderPipeline::CollectModels(const Scene& scene, std::vector<glm::mat4>& m
             models.push_back(view.get<const Transform>(handle).localToWorld);
         }
     }
-}
-
-void RenderPipeline::UpdateFrameTargets(GALDevice& device, FrameResources& frame, const Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler)
-{
-    if (frame.color != nullptr && frame.color->GetExtent().width == extent.width && frame.color->GetExtent().height == extent.height)
-    {
-        return;
-    }
-    auto color = device.CreateTexture({ .extent = extent, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
-    auto depth = device.CreateTexture({ .extent = extent, .format = device.GetDepthFormat(), .usage = TextureUsage::DepthAttachment });
-    const SampledTextureBinding binding { .binding = 1, .texture = color.get(), .sampler = &sampler };
-    auto composition = device.CreateResourceSet(compositionPipeline, {}, std::span { &binding, 1 });
-    // This slot has completed; release its old descriptor set before replacing the texture it borrows.
-    frame.composition.reset();
-    frame.color = std::move(color);
-    frame.depth = std::move(depth);
-    frame.composition = std::move(composition);
 }
 
 }

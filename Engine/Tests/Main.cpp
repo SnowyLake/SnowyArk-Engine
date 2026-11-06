@@ -198,6 +198,10 @@ void TestRunner::RunGpuResourceChecks(Window& window)
         return;
     }
     Require(!renderPipeline.Initialize(*device, shaders, *swapChain), "Repeated initialization preserves live resources");
+    for (const auto& frame : renderPipeline.m_Frames)
+    {
+        Require(!frame.color && !frame.depth && !frame.composition, "Frame targets are deferred until a drawable scene needs them");
+    }
 
     const auto image = ImageData::Load(Path::ExecutableDirectory() / "Textures/Checker.png");
     const TextureDesc textureDesc { .extent = { image.width, image.height }, .initialData = image.pixels };
@@ -487,6 +491,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     RunSceneRenderingChecks(*device, *swapChain, shaders, renderPipeline);
     RunUIChecks(window, *device, *swapChain, renderPipeline);
     RunUIColorChecks(window, *device, *swapChain, shaders);
+    RunSceneImageChecks(window, *device, *swapChain, renderPipeline);
     textureResources.reset();
     renderPipeline.Shutdown();
     Require(renderPipeline.Initialize(*device, shaders, *swapChain), "Render pipeline reinitializes after shutdown");
@@ -609,6 +614,8 @@ int main(const int argc, char* argv[])
     TestRunner::RunSceneChecks();
     TestRunner::RunSceneRenderChecks();
     TestRunner::RunSceneEditorChecks();
+    TestRunner::RunEditorCameraChecks();
+    TestRunner::RunSceneViewportChecks();
 
     {
         Application application;

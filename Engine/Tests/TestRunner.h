@@ -60,6 +60,7 @@ public:
 
     static void RunUIChecks(Window& window, GALDevice& device, GALSwapChain& swapChain, RenderPipeline& renderPipeline);
     static void RunUIColorChecks(Window& window, GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders);
+    static void RunSceneImageChecks(Window& window, GALDevice& device, GALSwapChain& swapChain, RenderPipeline& renderPipeline);
 
     /// Measures actual fragment visibility, including strict Less, disabled writes, and clearing on reuse.
     static void RunDepthChecks(GALDevice& device, GALSwapChain& swapChain, ShaderLibrary& shaders, const GALTexture& texture, const GALSampler& sampler);
@@ -77,6 +78,8 @@ public:
     static void RunSceneChecks();
     static void RunSceneRenderChecks();
     static void RunSceneEditorChecks();
+    static void RunEditorCameraChecks();
+    static void RunSceneViewportChecks();
     static void RunLogChecks();
     static void RunLogHistoryChecks();
     static void ResizeTestWindow(Window& window, uint32_t width, uint32_t height);

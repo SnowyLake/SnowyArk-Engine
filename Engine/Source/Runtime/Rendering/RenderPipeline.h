@@ -16,6 +16,7 @@
 #include <Runtime/GAL/GALTexture.h>
 #include <Runtime/GAL/GraphicsTypes.h>
 #include <Runtime/Mesh/MeshData.h>
+#include <Runtime/Rendering/RenderView.h>
 
 namespace SnowyArk
 {
@@ -29,6 +30,9 @@ class Scene;
 class RenderPipeline
 {
     friend class TestRunner;
+
+public:
+    using SceneOutput = std::function<void(const GALTexture&, uint32_t)>;
 
 private:
     struct ObjectResources
@@ -71,17 +75,20 @@ public:
     RenderPipeline& operator=(const RenderPipeline&) = delete;
     ~RenderPipeline();
 
-    /// Loads the shared textured OBJ mesh and creates color/depth and composition resources for each in-flight slot.
+    /// Loads shared rendering resources; frame-slot targets and composition bindings are created when first used.
     /// Returns false without replacing live resources when already initialized. Call Shutdown after GPU completion before reinitializing.
     [[nodiscard]] bool Initialize(GALDevice& device, ShaderLibrary& shaders, const GALSwapChain& swapChain);
 
     /// Renders active MeshRenderer + Transform entities after World::Update, then composites the completed slot into the swapchain.
     /// Call once per successful BeginFrame on the creating device; no Entity or component references are retained.
     /// Grows per-object bindings and replaces resized targets only in the completed slot, without extra GPU waits.
-    /// sceneViewport is in framebuffer pixels, clipped to the swapchain extent. An empty rectangle skips scene drawing; nullopt uses the full extent.
+    /// Without sceneOutput, sceneViewport is clipped to the swapchain; with it, only width and height select the offscreen extent.
+    /// An empty rectangle skips scene drawing; nullopt uses the swapchain extent.
+    /// sceneOutput runs after the color transitions to ShaderRead, in the completed slot; its texture is borrowed until that slot is rebuilt or shutdown.
+    /// The callback must not cache the texture across frames or swapchain recreation.
     /// drawOverlay is borrowed for this call and runs last inside the final color-only pass.
     void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay = {},
-                std::optional<Rect2D> sceneViewport = std::nullopt);
+                std::optional<Rect2D> sceneViewport = std::nullopt, std::optional<RenderView> renderView = std::nullopt, const SceneOutput& sceneOutput = {});
 
     /// Releases pass resources. The creating device must still be alive, and GPU use must already have finished.
     void Shutdown();
@@ -89,7 +96,6 @@ public:
 private:
     static Rect2D ClipSceneViewport(std::optional<Rect2D> viewport, Extent2D extent);
     static void CollectModels(const Scene& scene, std::vector<glm::mat4>& models);
-    static void UpdateFrameTargets(GALDevice& device, FrameResources& frame, Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler);
 };
 
 }

@@ -8,6 +8,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+// ImGuizmo requires ImGui types to be declared first.
+#include <ImGuizmo.h>
+
 #include <Editor/UI/SceneEditor.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Rendering/MeshRenderer.h>
@@ -25,7 +28,8 @@ void TestRunner::RunSceneEditorChecks()
     io.DisplaySize = ImVec2(1280.0f, 720.0f);
     io.DeltaTime = 1.0f / 60.0f;
     io.ConfigInputTrickleEventQueue = false;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
     io.Fonts->Build();
     std::string clipboard;
     auto& platform = ImGui::GetPlatformIO();
@@ -42,6 +46,8 @@ void TestRunner::RunSceneEditorChecks()
     const auto frame = [&]
     {
         ImGui::NewFrame();
+        ImGuizmo::SetImGuiContext(context.get());
+        ImGuizmo::BeginFrame();
         const auto rect = editor.Draw(scene);
         ImGui::Render();
         return rect;
@@ -62,10 +68,10 @@ void TestRunner::RunSceneEditorChecks()
         }
         return static_cast<ImGuiWindow*>(nullptr);
     };
-    auto* hierarchy = findPanel("SceneEditor/Hierarchy_");
-    auto* inspector = findPanel("SceneEditor/Inspector_");
-    auto* console = findPanel("SceneEditor/Console_");
-    Require(hierarchy != nullptr && inspector != nullptr && console != nullptr, "Hierarchy, Inspector and Console have independent child windows");
+    auto* hierarchy = findPanel("Hierarchy");
+    auto* inspector = findPanel("Inspector");
+    auto* console = findPanel("Console");
+    Require(hierarchy != nullptr && inspector != nullptr && console != nullptr, "Hierarchy, Inspector and Console have independent dockable windows");
     if (hierarchy == nullptr || inspector == nullptr || console == nullptr)
     {
         return;
@@ -171,14 +177,13 @@ void TestRunner::RunSceneEditorChecks()
     click(ImVec2(fields->Columns[1].WorkMinX + 5.0f, firstVectorY + 2.0f * vectorStep + 5.0f));
     Require(transform.scale.x == 1.0f && transform.scale.y == 0.0f, "Scale axis button resets only its own value to one");
 
-    auto* root = ImGui::FindWindowByName("SceneEditor");
-    const auto* panels = context->Tables.GetByKey(root->GetID("Panels"));
     const auto resizeInspector = [&](const float offset)
     {
-        const float divider = panels->Columns[2].MinX;
+        const float divider = inspector->Pos.x - 2.0f;
         io.AddMousePosEvent(divider, inspector->Pos.y + 30.0f);
         frame();
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame();
         frame();
         io.AddMousePosEvent(divider + offset, inspector->Pos.y + 30.0f);
         frame();
@@ -316,9 +321,10 @@ void TestRunner::RunSceneEditorChecks()
     frame();
     Require(editor.m_Selected.GetHandle() == entt::null, "World shutdown clears selection before reading the removed entity");
 
+    const auto restoredRect = frame();
     io.DisplayFramebufferScale = ImVec2(2.0f, 2.0f);
     const auto scaled = frame();
-    Require(scaled.x == rect.x * 2 && scaled.y == rect.y * 2 && scaled.width == rect.width * 2 && scaled.height == rect.height * 2,
+    Require(scaled.x == restoredRect.x * 2 && scaled.y == restoredRect.y * 2 && scaled.width == restoredRect.width * 2 && scaled.height == restoredRect.height * 2,
             "Scene rectangle converts logical coordinates to framebuffer pixels");
     io.DisplaySize = ImVec2(400.0f, 240.0f);
     frame();

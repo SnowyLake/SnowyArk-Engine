@@ -2,12 +2,17 @@
 
 #include <imgui.h>
 
+// ImGuizmo requires ImGui types to be declared first.
+#include <ImGuizmo.h>
+
 #include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/Platform/WindowUI.h>
 
 namespace SnowyArk
 {
+EditorUI::EditorUI() = default;
+
 EditorUI::~EditorUI() noexcept
 {
     Shutdown();
@@ -22,7 +27,8 @@ bool EditorUI::Initialize(Window& window, GALDevice& device, const GALSwapChain&
     IMGUI_CHECKVERSION();
     m_Context = ImGui::CreateContext();
     auto& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
     io.IniFilename = nullptr;
     ImGui::StyleColorsDark();
     try
@@ -35,6 +41,8 @@ bool EditorUI::Initialize(Window& window, GALDevice& device, const GALSwapChain&
         m_Window = &window;
         m_Device = &device;
         m_Renderer = GALUIRenderer::Create(device, swapChain);
+        m_SceneTexture = std::make_unique<ImTextureData>();
+        m_SceneTexture->SetStatus(ImTextureStatus_OK);
     }
     catch (...)
     {
@@ -49,6 +57,8 @@ void EditorUI::BeginFrame()
     m_Renderer->NewFrame();
     WindowUI::NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::SetImGuiContext(m_Context);
+    ImGuizmo::BeginFrame();
 }
 
 void EditorUI::EndFrame()
@@ -59,6 +69,16 @@ void EditorUI::EndFrame()
 GALUIRenderer* EditorUI::GetRenderer() const
 {
     return m_Renderer.get();
+}
+
+ImTextureData* EditorUI::GetSceneTexture() const
+{
+    return m_SceneTexture.get();
+}
+
+void EditorUI::UpdateSceneTexture(const GALTexture& texture, const uint32_t frameIndex)
+{
+    m_SceneTexture->SetTexID(m_Renderer->UpdateSceneTexture(texture, frameIndex));
 }
 
 void EditorUI::Shutdown() noexcept
@@ -73,6 +93,7 @@ void EditorUI::Shutdown() noexcept
         CleanupWait::TryWait([this] { m_Device->WaitIdle(); });
     }
     m_Renderer.reset();
+    m_SceneTexture.reset();
     if (m_Window != nullptr)
     {
         WindowUI::Shutdown();

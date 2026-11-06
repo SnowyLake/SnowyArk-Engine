@@ -9,10 +9,12 @@
         {
             "name": "imgui",
             "features": [
+                "docking-experimental",
                 "glfw-binding",
                 "vulkan-binding"
             ]
         },
+        "imguizmo",
         {
             "name": "spdlog",
             "default-features": false,
@@ -55,6 +57,11 @@
             "name": "imgui",
             "version": "1.92.8",
             "port-version": 1
+        },
+        {
+            "name": "imguizmo",
+            "version": "1.10",
+            "port-version": 0
         },
         {
             "name": "spdlog",

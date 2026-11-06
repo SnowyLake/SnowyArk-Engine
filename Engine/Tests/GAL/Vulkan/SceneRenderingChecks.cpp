@@ -33,7 +33,7 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
     constexpr std::array<uint32_t, 7> visibleMasks { 0, 1, 5, 4, 7, 0, 4 };
     const uint32_t framesPerEpoch = device.GetFrameCount() * 2;
     const uint32_t queryCount = framesPerEpoch * static_cast<uint32_t>(activeMasks.size()) * 3;
-    const auto nativeDevice = dynamic_cast<const VulkanTexture&>(*renderPipeline.m_Frames.front().color).GetDevice();
+    const auto nativeDevice = dynamic_cast<const VulkanTexture&>(*renderPipeline.m_Texture).GetDevice();
     auto queries = nativeDevice.createQueryPoolUnique({ .queryType = vk::QueryType::eOcclusion, .queryCount = queryCount });
     GpuCleanupWait cleanup { device };
 

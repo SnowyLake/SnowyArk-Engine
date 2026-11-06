@@ -54,7 +54,7 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
         Rect2D sceneRect;
         if (rendered % 3 != 1)
         {
-            sceneRect = sceneEditor.Draw(scene);
+            sceneRect = sceneEditor.Draw(scene, ui.GetSceneTexture());
         }
         ui.EndFrame();
         if (rendered % 3 != 1)
@@ -77,7 +77,7 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
                 ui.GetRenderer()->Render(overlayCommands);
                 RequireThrows([&] { overlayCommands.Draw(3, 1); }, "UI invalidates cached GAL bindings inside the active pass");
             },
-            sceneRect);
+            sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
         device.EndFrame(swapChain);
         ++rendered;
         if (rendered == 5)
@@ -172,7 +172,7 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         {
             ui.BeginFrame();
             float rotationDegrees = static_cast<float>(prepared) * 90.0f;
-            sceneRect = sceneEditor.Draw(scene);
+            sceneRect = sceneEditor.Draw(scene, ui.GetSceneTexture());
             auto& transform = model.GetComponent<Transform>();
             transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
             transform.dirty = true;
@@ -187,7 +187,7 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         };
         application.GetSwapChain().Resize(0, 0);
         prepare();
-        application.Tick(0.5f, overlay, sceneRect);
+        application.Tick(0.5f, overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
         Require(prepared == 1 && drawn == 0 && elapsed == 0.75f && model.GetComponent<Transform>().localToWorld[3][0] == 0.75f,
                 "Skipped acquisition still runs input and Scene simulation, but does not render UI");
         application.GetSwapChain().Resize(window.GetWidth(), window.GetHeight());
@@ -195,7 +195,7 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         {
             window.PumpEvents();
             prepare();
-            application.Tick(0.125f, overlay, sceneRect);
+            application.Tick(0.125f, overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
         }
         Require(drawn == 4 && prepared >= drawn + 1 && elapsed == 0.75f + static_cast<float>(prepared - 1) * 0.125f, "Simulation advances on every Tick across skipped frames and ring reuse");
         for (uint32_t attempt = 0; attempt < 16; ++attempt)

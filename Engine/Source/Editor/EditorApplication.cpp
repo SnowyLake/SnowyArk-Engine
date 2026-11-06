@@ -8,6 +8,7 @@
 #include <Editor/UI/SceneEditor.h>
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Path.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Transform/Transform.h>
@@ -41,6 +42,7 @@ int EditorApplication::Run()
 
     auto& scene = application.GetWorld().GetScene();
     SceneEditor sceneEditor;
+    sceneEditor.LoadLayout(Path::ExecutableDirectory() / "Saved" / "EditorLayout.ini");
     for (int index = 0; index < 3; ++index)
     {
         auto entity = scene.CreateEntity(index == 1 ? "Center room" : (index == 0 ? "Left room" : "Right room"));
@@ -67,12 +69,15 @@ int EditorApplication::Run()
         const float deltaTime = wasDrawable && window.HasDrawableExtent() ? std::chrono::duration<float>(now - previousTime).count() : 0.0f;
         previousTime = now;
         ui.BeginFrame();
-        const auto sceneRect = sceneEditor.Draw(scene);
+        const auto sceneRect = sceneEditor.Draw(scene, ui.GetSceneTexture());
         ui.EndFrame();
-        application.Tick(deltaTime, [&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); }, sceneRect);
+        application.Tick(
+            deltaTime, [&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); }, sceneRect, sceneEditor.GetRenderView(),
+            [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
     }
 
     sceneEditor.ClearSelection();
+    sceneEditor.SaveLayout();
     ui.Shutdown();
     application.Shutdown();
     return 0;

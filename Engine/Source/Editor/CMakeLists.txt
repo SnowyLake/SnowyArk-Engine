@@ -1,4 +1,5 @@
 find_package(imgui CONFIG REQUIRED GLOBAL)
+find_package(imguizmo CONFIG REQUIRED)
 
 file(GLOB_RECURSE editorUISources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/*.cpp"
@@ -13,7 +14,7 @@ if(NOT WIN32)
 endif()
 
 add_library(SnowyArkEditorUI STATIC ${editorUISources})
-target_link_libraries(SnowyArkEditorUI PUBLIC SnowyArk PRIVATE imgui::imgui glfw Vulkan::Vulkan SnowyArkWarnings)
+target_link_libraries(SnowyArkEditorUI PUBLIC SnowyArk PRIVATE imguizmo::imguizmo imgui::imgui glfw Vulkan::Vulkan SnowyArkWarnings)
 target_include_directories(SnowyArkEditorUI SYSTEM BEFORE PRIVATE "${Vulkan_INCLUDE_DIRS}")
 target_compile_definitions(SnowyArkEditorUI PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS VK_USE_PLATFORM_WIN32_KHR GLFW_INCLUDE_NONE)
 

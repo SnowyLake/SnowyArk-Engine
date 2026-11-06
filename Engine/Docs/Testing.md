@@ -37,15 +37,18 @@ Develop 部署并启用项目固定版本的 validation layer 和同步检查. �
 | `Tests/Rendering/` | 场景渲染矩阵提取与快照, 场景矩形默认值, 偏移, 裁剪, 空区域和整数溢出边界 |
 | `Tests/Platform/Windows/` | 窗口非法尺寸拒绝; GPU 测试中的窗口操作隔离在此 |
 | `Tests/Mesh/` 与图像用例 | 网格布局, 三角化, 精确去重, UV 接缝, `UInt32` 大索引, Unicode 文件路径, RGBA 通道和无效文件 |
-| `Tests/Main.cpp` 的 GPU 集成 | 缓冲/布局/资源集合校验, `UInt16`/`UInt32` 绘制, 帧槽复用, 尺寸变化和重新初始化 |
+| `Tests/Main.cpp` 的 GPU 集成 | 缓冲/布局/资源集合校验, `UInt16`/`UInt32` 绘制, 初始化后的场景帧槽无附件及合成资源集, 帧槽复用, 尺寸变化和重新初始化 |
 | `Tests/GAL/Vulkan/DepthChecks.cpp` | 遮挡, 测试/写入开关, 清除及 `Store`/`Load`, MVP 上传布局 |
 | `Tests/GAL/Vulkan/OffscreenChecks.cpp` | 多级离屏采样, 方向, 背景保留, 状态误用和丢弃内容拒绝 |
 | `Tests/GAL/Vulkan/DrawingStateChecks.cpp` | 剔除组合, 8 种深度比较, UNorm/sRGB 采样, RGB/alpha 混合及格式匹配 |
 | `Tests/GAL/Vulkan/ResourceReplacementChecks.cpp` | 共享几何的多对象, 每槽每对象 UBO, 两次共享资源替换与旧颜色负控 |
 | `Tests/GAL/Vulkan/SceneRenderingChecks.cpp` | 实际 `RenderPipeline` 输出, 0/1/2/3 个模型, 启停与待删除过滤, 移位后旧区域清除, 每槽绑定扩容与复用, 偏移区域附件尺寸和空区域保留资源并执行 overlay |
+| `Tests/GAL/Vulkan/SceneImageChecks.cpp` | Scene 输出回调, 每帧槽 descriptor 复用及附件尺寸变化, UI 绘制数据对当前槽纹理 ID 的延迟解析, 尺寸变化后 Scene 输出不创建合成资源集, 同尺寸切回直接合成时创建并复用资源集 |
 | `Tests/GAL/Vulkan/UIColorChecks.cpp` | 生产 ImGui renderer 的中灰/暗灰 sRGB 解码, 半透明 RGB 与 Alpha 混合, 未解码颜色负控 |
-| `Tests/UI/SceneEditorChecks.cpp` | 无窗口 ImGui 点击和键盘输入, 菜单/Console 占用后的 Scene 区域, 无 Transform 实体选择, 空名/长名/字面 `##`, Active 与 TRS 写回/轴复位, 连续 Euler 角度与外部同步, 非有限数值拒绝, 分栏拖动及窄 Inspector 纵向数值编辑, Console 日志捕获/Filter/Copy/Clear, Hierarchy 新建/右键选择/延迟删除, Add Component 添加与去重, 折叠组件菜单的独立移除, Transform 重建后的输入缓存复位, 销毁/ID 复用/关闭后的选择失效, DPI 换算与窄窗口/零尺寸 |
-| `Tests/UI/UIChecks.cpp` | 实际三栏 UI 绘制数据, UI 绑定失效, 空帧, 尺寸变化, Tick 前的 UI 修改在当帧生效, `Application` World 更新先于 acquire, 跳帧模拟, 异常清理与重新初始化 |
+| `Tests/UI/SceneEditorChecks.cpp` | 无窗口 ImGui 点击和键盘输入, Scene 区域, 无 Transform 实体选择, 空名/长名/字面 `##`, Active 与 TRS 写回/轴复位, 连续 Euler 角度与外部同步, 非有限数值拒绝, 窄 Inspector 纵向数值编辑, Console 日志捕获/Filter/Copy/Clear, Hierarchy 新建/右键选择/延迟删除, Add Component 添加与去重, 折叠组件菜单的独立移除, Transform 重建后的输入缓存复位, 销毁/ID 复用/关闭后的选择失效, DPI 换算与窄窗口/零尺寸 |
+| `Tests/UI/EditorCameraChecks.cpp` | Z 向上相机的视图和投影, 环绕/平移/缩放方向, 缩放与俯仰边界, 矩阵注入及非法输入 |
+| `Tests/UI/SceneViewportChecks.cpp` | Gizmo 矩阵写回及非法值拒绝, 实际 Gizmo 拖拽与 Ctrl 缩放吸附, Scene 外释放后重新进入不额外改值, 默认布局/合并标签/恢复/重置, 浮动 Hierarchy 标题拖动保留选择, 快捷键与鼠标输入隔离, 导航释放与失焦取消, 隐藏 Scene |
+| `Tests/UI/UIChecks.cpp` | 实际编辑器 UI 绘制数据, UI 绑定失效, 空帧, 尺寸变化, Tick 前的 UI 修改在当帧生效, `Application` World 更新先于 acquire, 使用 Scene 输出路径的跳帧模拟, 异常清理与重新初始化 |
 
 实现入口见 [Tests/Main.cpp](../Tests/Main.cpp), 各专题用例位于 [Tests](../Tests/) 的对应目录. 接口回归需同时关注正常调用和参数拒绝, 失效引用等负向路径; 测试专用 Vulkan 查询留在后端探针中.
 
@@ -73,4 +76,4 @@ powershell -NoProfile -File Tests/Build/MsvcDependencies.ps1
 
 当前自动化未注入设备丢失, GPU 等待失败或分配失败, 未覆盖不同 GPU/驱动组合, 低于 Vulkan 1.4 的 loader, 也未实机覆盖缺少 D32 或各向异性的硬件回退.
 
-测试中的零尺寸/窗口缩放不代替真实最小化/恢复交互. 无窗口 UI 测试模拟点击, 键盘输入和分栏拖动, 不比较完整 UI 截图. DPI 用例检查坐标换算, 不覆盖真实显示器切换. 场景和 UI 颜色探针采样离屏颜色, 不直接读取最终 swapchain, 因此中央合成位置, 模型 UV, 过滤质量和完整画面仍需运行编辑器目视检查. UI 探针只覆盖所列实心颜色和半透明混合, 不代表全部纹理与渐变情况; 实例化 draw 的多实例访问及长期压力/性能基线也不由现有用例证明.
+测试中的零尺寸/窗口缩放不代替真实最小化/恢复交互. 无窗口 UI 测试模拟点击, 键盘输入和布局操作, 不比较完整 UI 截图或代替实际鼠标操作. DPI 用例检查坐标换算, 不覆盖真实显示器切换. 场景和 UI 颜色探针采样离屏颜色, 不直接读取最终 swapchain, 因此合成位置, 模型 UV, 过滤质量和完整画面仍需运行编辑器目视检查. UI 探针只覆盖所列实心颜色和半透明混合, 不代表全部纹理与渐变情况; 实例化 draw 的多实例访问及长期压力/性能基线也不由现有用例证明.

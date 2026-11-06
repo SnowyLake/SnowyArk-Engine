@@ -16,7 +16,7 @@
 
 `Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. `Transform`, `MeshRenderer` 和 `ScriptComponent` 共享 `Component` 基类及实体归属接口; metadata 内嵌于各自实例, 组件复制处理 Info 外的数据, 复制构造重置身份而复制赋值保留目标身份. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为.
 
-编辑器采用 Hierarchy / Scene / Inspector 三栏布局, 顶部提供菜单, Scene 下方显示 Console. 可以新建, 选择和删除实体, 即时编辑名称, Active 和 Transform, 添加或移除 Transform 与 MeshRenderer. 示例显示三个共享 Viking room 资源的对象, 均由用户手动编辑. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 父子层级, 持久化, Undo, 通用反射, 多资产与材质系统和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
+编辑器提供可停靠的 Hierarchy, Scene, Inspector 和 Console 面板, 支持相机导航和 Transform Gizmo. 可以新建, 选择和删除实体, 即时编辑名称, Active 和 Transform, 添加或移除 Transform 与 MeshRenderer. 示例显示三个共享 Viking room 资源的对象, 均由用户手动编辑. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 父子层级, 场景持久化, Undo, 通用反射, 多资产与材质系统和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
 
 ## 模块与构建边界
 
@@ -49,15 +49,17 @@ Runtime 的职责划分:
 
 主循环位于 [EditorApplication.cpp](../Source/Editor/EditorApplication.cpp), 使用 `steady_clock` 计算以秒为单位的 `deltaTime`. 可绘制时处理窗口事件; framebuffer 为零时调用 `Window::WaitEvents`, 避免空转. 编辑器在不可绘制及恢复后的首个 `Tick` 传入 0, 不把最小化等待时间累加到模拟. `Tick` 本身不等待窗口事件, 但可能等待 GPU fence 或 swapchain acquire.
 
-[`Application::Initialize`](../Source/Runtime/Application/Application.h) 创建含一个空 `Scene` 的 `World`; 调用方通过 `GetWorld()` 注册系统, 通过 `GetWorld().GetScene()` 建立实体和脚本. Editor 在调用 `Tick` 前构建 UI, 将属性修改写回选中的实体, 并取得中央 Scene 内容区矩形. `Tick(deltaTime, drawOverlay, sceneViewport)` 要求 `deltaTime` 有限且非负, 每次按以下顺序执行:
+[`Application::Initialize`](../Source/Runtime/Application/Application.h) 创建含一个空 `Scene` 的 `World`; 调用方通过 `GetWorld()` 注册系统, 通过 `GetWorld().GetScene()` 建立实体和脚本. Editor 在调用 `Tick` 前构建 UI, 将属性修改写回选中的实体, 并取得 Scene 内容区矩形与相机矩阵. `Tick` 要求 `deltaTime` 有限且非负, 每次按以下顺序执行:
 
 1. `World::Update(deltaTime)` 执行脚本和系统, 完成本批删除清理后更新派生矩阵; 关闭请求及回调内数据有效期见 [系统调度](ObjectModel.md#系统调度).
 2. 处理窗口尺寸并调用 `BeginFrame`, 等待当前帧槽和 acquire 图像. 不可绘制或无可用帧时到此返回, 已完成的场景更新仍有效.
-3. 将 `sceneViewport` 裁剪到 swapchain 范围. 非空时提取本帧可渲染对象, 按裁剪后的宽高更新当前槽附件与投影, 更新每对象 `Uniform`, 将模型绘制到局部原点的离屏颜色/深度附件.
-4. 场景区域非空时将颜色图转换为采样状态. 清除 swapchain 的 color-only pass, 在非空场景区域的 viewport/scissor 内合成, 末尾执行 `drawOverlay`.
+3. 按 Scene 区域的宽高更新当前槽附件, 提取本帧可渲染对象并更新每对象 `Uniform`, 将模型绘制到局部原点的离屏颜色/深度附件. 没有 Scene 输出回调时先将 `sceneViewport` 裁剪到 swapchain 范围.
+4. 场景区域非空时将颜色图转换为采样状态. 有 Scene 输出回调时交出当前槽纹理; 否则在 swapchain 的 color-only pass 中按裁剪后的 viewport/scissor 合成. 最后执行 `drawOverlay`.
 5. `Store` 颜色, 转换为 `Present`, `EndFrame` 提交并呈现.
 
-`sceneViewport` 使用 framebuffer 像素, 未指定时覆盖整个窗口; 显式空矩形只跳过场景绘制与附件更新, 仍推进 World, 清屏并绘制可用的 UI. `drawOverlay` 只在成功帧调用, 仅在本次 Tick 内借用, 不保存. 调用方在 Tick 前处理输入与编辑操作, 不依赖成功 acquire; Runtime 无回调时也能更新和绘制 `Scene`. Tick 抛出异常后须结束运行并清理, 不可捕获后继续 Tick; 当前没有失败帧回滚机制. swapchain 使用 FIFO 呈现, 以显示刷新节奏约束提交; 呈现取舍, 帧槽和 swapchain 图像的有效期见 [帧与生命周期](GAL.md#帧与生命周期).
+`sceneViewport` 使用 framebuffer 像素, 未指定时覆盖整个窗口; 显式空矩形只跳过场景绘制与附件更新, 仍推进 World, 清屏并绘制可用的 UI. `RenderView` 可注入视图与投影矩阵, 未指定时使用默认相机. `drawOverlay` 和 Scene 输出回调只在成功帧调用, 仅在本次 Tick 内借用, 不保存; 输出纹理是当前帧槽的借用资源, 不能跨帧或重建后保存. 调用方在 Tick 前处理输入与编辑操作, 不依赖成功 acquire; Runtime 无回调时也能更新和绘制 `Scene`. Tick 抛出异常后须结束运行并清理, 不可捕获后继续 Tick; 当前没有失败帧回滚机制. swapchain 使用 FIFO 呈现, 以显示刷新节奏约束提交; 呈现取舍, 帧槽和 swapchain 图像的有效期见 [帧与生命周期](GAL.md#帧与生命周期).
+
+`RenderPipeline` 初始化时只建立帧槽记录, 当前槽首次绘制非空 Scene 或尺寸变化时才创建颜色和深度附件. 直接合成路径首次使用该槽时创建合成资源集并复用, Scene 输出路径不创建该资源集; 合成管线和采样器仍在初始化时建立, 供直接合成使用. 附件重建在当前槽完成后进行, 不增加常规 GPU 等待.
 
 正常和异常退出先关闭 UI, 再由 `Application` 等待 GPU, 关闭 `World` 的脚本和系统, 释放渲染资源与设备, 最后关闭窗口. `GetWorld` 返回的 `World`, 其 `Scene` 和其中的 `Entity` 在 `Application::Shutdown` 后不能继续访问; 重新 `Initialize` 会建立新 `World` 和空 `Scene`. 资源必须同时满足 CPU 所有权与 GPU 完成条件; C++ 析构顺序不能代替同步.
 
@@ -65,11 +67,17 @@ Runtime 的职责划分:
 
 ## 编辑器 UI
 
-`EditorUI` 持有单个 ImGui context, 平台适配和 `GALUIRenderer`, 负责开始和结束 UI 帧. [`SceneEditor`](../Source/Editor/UI/SceneEditor.h) 保存单选状态及名称和 Euler 输入缓存, 绘制菜单和三栏, 通过现有实体接口写回属性; 它持有的 [`EditorConsole`](../Source/Editor/UI/EditorConsole.h) 显示日志. 当前不使用通用反射或面板注册框架. `EditorApplication` 持有 SceneEditor 并组织帧调用, 示例不挂载自动旋转脚本.
+`EditorUI` 持有单个 ImGui context, 平台适配和 `GALUIRenderer`, 负责开始和结束 UI 帧. [`SceneEditor`](../Source/Editor/UI/SceneEditor.h) 保存单选状态及名称和 Euler 输入缓存, 绘制菜单和面板, 通过现有实体接口写回属性; 它持有的 [`EditorConsole`](../Source/Editor/UI/EditorConsole.h) 显示日志. 当前不使用通用反射或面板注册框架. `EditorApplication` 持有 SceneEditor 并组织帧调用, 示例不挂载自动旋转脚本.
 
-三栏使用 ImGui 可调列宽表格, Hierarchy 和 Inspector 初始宽度分别为 220 和 320 logical px, 中央区域由 Scene 和 Console 上下分割. Console 初始高度为 170 logical px, 分隔条可上下拖动. 界面采用 ImGui 默认深色主题, 面板背景和标题分别取 `WindowBg` 和 `TitleBg`, 控件使用紧凑间距; XYZ 轴按钮单独用红, 绿, 蓝区分. 三栏标题对齐, 左右面板内容独立滚动; Scene 内容区保持透明, 扣除菜单, 标题和 Console 后按 `DisplayFramebufferScale` 换算为 framebuffer 像素. GPU 图像仍由 `RenderPipeline` 管理并直接合成, 不经 ImGui 纹理注册. 拖动分栏可能逐帧槽重建尺寸变化的附件; 重建沿用当前槽 fence, 不增加全设备等待.
+默认布局将 Hierarchy 放在左侧, Inspector 放在右侧, Scene 和 Console 分别放在中央上方和下方. 四个面板可以拖动停靠, 分离, 合并为标签页或关闭; `Window` 菜单可重新显示面板, `Save Layout` 保存布局, `Reset Layout` 恢复默认布局并显示全部面板. 布局和面板显隐保存在可执行文件旁的 `Saved/EditorLayout.ini`, 启动时读取, ImGui 请求保存时及正常退出时写入; 保存失败会记录 warning. 当前只使用一个原生窗口, 未启用多原生窗口 viewport. 界面保留 ImGui 默认深色主题和紧凑控件间距, XYZ 轴按钮分别使用红, 绿, 蓝色.
 
-顶部菜单为 File, Edit, Window 和 Help. File / Exit 经编辑器主循环正常关闭, Edit / Deselect 清空选择, Window / Console 切换日志面板. 新建, 打开, 保存场景和 Undo / Redo 尚未实现, 菜单项保持禁用. Help 显示引擎名称.
+Scene 内容区按 `DisplayFramebufferScale` 换算为 framebuffer 像素, 离屏图像作为 ImGui `Image` 显示. `EditorUI` 持有稳定的 `ImTextureData` 引用, `RenderPipeline` 将当前槽颜色图转为 `ShaderRead` 后回调绑定纹理, ImGui 绘制时才解析纹理 ID. Vulkan UI 适配按帧槽首次分配 descriptor, 之后更新并复用; 面板尺寸变化可能逐帧槽重建附件, 仍依赖当前槽 fence, 不增加常规 GPU 等待.
+
+顶部菜单为 File, Edit, Window 和 Help. File / Exit 经编辑器主循环正常关闭, Edit / Deselect 清空选择. 新建, 打开, 保存场景和 Undo / Redo 尚未实现, 菜单项保持禁用. Help 显示引擎名称.
+
+Scene 工具栏及快捷键 `Q` / `W` / `E` / `R` 分别选择无 Gizmo, 移动, 旋转和缩放. 快捷键要求 Scene 获得键盘焦点, 且没有文本输入, 活动控件, 弹窗或其他修饰键占用. 选中带 Transform 的实体后, Gizmo 使用局部轴; 按住 Ctrl 吸附, 平移步长为 0.5 场景单位, 旋转步长为 45 度, 缩放步长为相对拖拽起点的 0.5 倍率, 不按绝对 scale 数值吸附. 平移和旋转仅写回对应分量, 保留零或负缩放; 旋转写回归一化四元数. 缩放保留各轴符号, 任一轴为零时暂时禁用缩放 Gizmo, Scene 提示先在 Inspector 修正.
+
+在 Scene 图像上按住 Alt + 鼠标左键环绕, 鼠标中键平移, Alt + 鼠标右键或滚轮缩放. 手势开始后可拖出视口并持续至释放; 失焦或隐藏 Scene 会取消手势. 编辑器相机采用右手系和 Z 轴向上, 不改变场景实体的 Transform. 场景拾取和运行时相机组件尚未实现.
 
 Hierarchy 是平面实体列表, 包含没有 Transform 和 inactive 的存活实体, 隐藏已请求销毁的实体. 单击选择, 单击列表空白处清空选择. 空白处右键的 Create Empty Entity 在遍历结束后创建并选中空实体, 默认不带 Transform 或 MeshRenderer. 实体行的右键菜单选中对应对象, Delete Entity 请求延迟销毁并立即清空选择, 随后的 World 更新完成清理. 空名称显示为 `(Unnamed)`, inactive 名称弱化显示, 仍可选择和重新启用. 选择仅保存 `Entity`, 每帧由当前 Scene 校验归属, 代际和销毁状态, 并重新查询组件. 场景关闭或更换前调用 `ClearSelection`, 不跨帧保存组件指针或名称 view. 控件 ID 使用实体句柄, 名称中的 `##` 按普通文字显示.
 
@@ -81,7 +89,7 @@ Console 显示引擎日志历史, 包括启动日志和对象选择记录. Clear
 
 Rotation 显示角度, 内部保存归一化四元数, 转换采用 GLM 的 `qZ * qY * qX` 顺序; 坐标仍是右手系, Z 轴向上. Euler 缓存保留当前选择下输入的整圈数, 不在每帧重新分解自身写入的四元数. 外部旋转变化且控件空闲时重新同步; 切换选择后允许显示等价的规范角度. 相关矩阵约定见 [顶点与矩阵](Assets.md#顶点与矩阵).
 
-属性修改仅保留在当前内存场景, 关闭程序后不保存. 当前没有 Undo, docking, 多 viewport, 场景拾取或相机导航; 使用 ImGui 默认字体, 未配置完整中文字符集, 也不保存分栏布局.
+属性修改仅保留在当前内存场景, 关闭程序后不保存. 使用 ImGui 默认字体, 未配置完整中文字符集.
 
 `WindowUI` 在平台实现内安装并串联 GLFW 输入回调; `GALUIRenderer` 在 Vulkan 实现内调用官方 ImGui backend. 适配通过局部友元访问后端状态, 不向 Editor 暴露 GLFW/Vulkan 句柄. UI Render 位于最终无深度的 swapchain pass, 完成后使 GAL 绑定缓存失效; 后续 GAL draw 必须重新绑定管线, 资源和几何.
 
@@ -117,6 +125,6 @@ GAL 保留虚接口和后端工厂, 为上层隔离 API 差异. 新后端应实�
 
 `Engine/Assets/` 保存源资产及独立许可, `Tests/` 保存验证, `CMake/` 保存构建辅助, `Docs/` 保存维护文档. `Samples/` 当前没有示例工程; 有实际需求后再添加独立入口和构建树. 空目录不表示已有模块.
 
-`Engine/Build/` 和未来 `Samples/<Name>/Build/` 保存各自构建产物. `Cache/`, `Saved/`, `Dist/` 预留给可再生成数据, 运行输出和分发包, 当前不构成资产系统. 忽略规则限定输出目录, 不全局忽略 `.obj` 等也可能表示源资产的扩展名.
+`Engine/Build/` 和未来 `Samples/<Name>/Build/` 保存各自构建产物. 编辑器在可执行文件旁的 `Saved/` 保存布局; `Cache/`, `Saved/`, `Dist/` 用于可再生成数据, 运行输出和分发包, 当前不构成资产系统. 忽略规则限定输出目录, 不全局忽略 `.obj` 等也可能表示源资产的扩展名.
 
 后续多资产, 材质和渲染图应在明确数据流与所有权后扩展当前场景渲染. 当前同步上传, 独立资源分配和不可变资源集合适合少量资源; 达到实际批量需求时再扩展分配, 上传和回收机制, 见 [GAL 扩展边界](GAL.md#扩展边界).

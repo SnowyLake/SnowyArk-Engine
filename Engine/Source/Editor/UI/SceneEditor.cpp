@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <string_view>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_stdlib.h>
 
 #include <Runtime/Core/Log.h>
@@ -17,110 +21,162 @@
 
 namespace SnowyArk
 {
-Rect2D SceneEditor::Draw(Scene& scene)
+SceneEditor::SceneEditor()
+    : m_Context(ImGui::GetCurrentContext())
+{
+    ImGuiSettingsHandler settings;
+    settings.TypeName = "SnowyArk";
+    settings.TypeHash = ImHashStr(settings.TypeName);
+    settings.UserData = this;
+    settings.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* handler, const char* name) -> void* { return std::string_view(name) == "Panels" ? handler->UserData : nullptr; };
+    settings.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line)
+    {
+        auto& editor = *static_cast<SceneEditor*>(entry);
+        const std::string_view value(line);
+        if (value == "Hierarchy=0" || value == "Hierarchy=1")
+            editor.m_ShowHierarchy = value.back() == '1';
+        if (value == "Scene=0" || value == "Scene=1")
+            editor.m_ShowScene = value.back() == '1';
+        if (value == "Inspector=0" || value == "Inspector=1")
+            editor.m_ShowInspector = value.back() == '1';
+        if (value == "Console=0" || value == "Console=1")
+            editor.m_ShowConsole = value.back() == '1';
+    };
+    settings.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* output)
+    {
+        const auto& editor = *static_cast<SceneEditor*>(handler->UserData);
+        output->appendf("[SnowyArk][Panels]\nHierarchy=%d\nScene=%d\nInspector=%d\nConsole=%d\n\n", editor.m_ShowHierarchy, editor.m_ShowScene, editor.m_ShowInspector, editor.m_ShowConsole);
+    };
+    ImGui::AddSettingsHandler(&settings);
+}
+
+SceneEditor::~SceneEditor()
+{
+    if (ImGui::GetCurrentContext() == m_Context)
+    {
+        ImGui::RemoveSettingsHandler("SnowyArk");
+    }
+}
+
+void SceneEditor::LoadLayout(const std::filesystem::path& path)
+{
+    m_LayoutPath = path;
+    std::ifstream input(path, std::ios::binary);
+    if (input)
+    {
+        const std::string data((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        ImGui::LoadIniSettingsFromMemory(data.c_str(), data.size());
+    }
+}
+
+void SceneEditor::SaveLayout()
+{
+    ImGui::GetIO().WantSaveIniSettings = false;
+    if (m_LayoutPath.empty())
+    {
+        return;
+    }
+    std::error_code error;
+    std::filesystem::create_directories(m_LayoutPath.parent_path(), error);
+    if (error)
+    {
+        Log::Warning("Cannot create the editor layout directory: {}.", error.message());
+        return;
+    }
+    size_t length = 0;
+    const char* data = ImGui::SaveIniSettingsToMemory(&length);
+    std::ofstream output(m_LayoutPath, std::ios::binary | std::ios::trunc);
+    output.write(data, static_cast<std::streamsize>(length));
+    output.close();
+    if (!output)
+    {
+        Log::Warning("Cannot save the editor layout.");
+    }
+}
+
+Rect2D SceneEditor::Draw(Scene& scene, ImTextureData* sceneTexture)
 {
     if (!scene.IsValid(m_Selected) || m_Selected.IsDestroyRequested())
     {
         ClearSelection();
     }
+    if (ImGui::GetIO().WantSaveIniSettings)
+    {
+        SaveLayout();
+    }
     if (ImGui::GetIO().DisplaySize.x <= 0.0f || ImGui::GetIO().DisplaySize.y <= 0.0f)
     {
+        m_Viewport.CancelInteraction();
         return {};
     }
-
-    const auto* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(viewport->WorkSize);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    const bool visible = ImGui::Begin("SceneEditor", nullptr,
-                                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_MenuBar);
-    ImGui::PopStyleVar();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-    if (visible)
+    if (ImGui::BeginMainMenuBar())
     {
         DrawMenuBar();
+        ImGui::EndMainMenuBar();
+    }
+    const auto* viewport = ImGui::GetMainViewport();
+    const ImGuiID dockspace = ImHashStr("SnowyArkDockspace");
+    if (m_ResetLayout || ImGui::DockBuilderGetNode(dockspace) == nullptr)
+    {
+        ImGui::DockBuilderRemoveNode(dockspace);
+        ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
+        ImGuiID center = dockspace;
+        const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
+        const auto right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.31f, nullptr, &center);
+        const auto bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.25f, nullptr, &center);
+        ImGui::DockBuilderDockWindow("Hierarchy", left);
+        ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Console", bottom);
+        ImGui::DockBuilderDockWindow("Scene", center);
+        ImGui::DockBuilderFinish(dockspace);
+        m_ResetLayout = false;
+    }
+    ImGui::DockSpaceOverViewport(dockspace, viewport);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+    if (m_ShowHierarchy)
+    {
+        if (ImGui::Begin("Hierarchy", &m_ShowHierarchy))
+            DrawHierarchy(scene);
+        ImGui::End();
+    }
+    if (m_ShowInspector)
+    {
+        if (ImGui::Begin("Inspector", &m_ShowInspector))
+            DrawInspector();
+        ImGui::End();
     }
     Rect2D sceneRect;
-    if (visible &&
-        ImGui::BeginTable("Panels", 3, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings, ImGui::GetContentRegionAvail()))
+    if (m_ShowScene)
     {
-        ImGui::TableSetupColumn("Hierarchy", ImGuiTableColumnFlags_WidthFixed, 220.0f);
-        ImGui::TableSetupColumn("Scene", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-        ImGui::TableSetupColumn("Inspector", ImGuiTableColumnFlags_WidthFixed, 320.0f);
-        ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImGui::GetStyleColorVec4(ImGuiCol_TitleBg));
-        ImGui::TableHeadersRow();
-        ImGui::PopStyleColor();
-        ImGui::TableNextColumn();
-        // Child panes use the theme's window background while the Scene content stays transparent.
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
-        if (ImGui::BeginChild("Hierarchy", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding))
+        if (ImGui::Begin("Scene", &m_ShowScene, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
-            DrawHierarchy(scene);
+            sceneRect = m_Viewport.Draw(m_Selected, sceneTexture);
         }
-        ImGui::EndChild();
-
-        ImGui::TableNextColumn();
-        const float availableHeight = std::max(1.0f, ImGui::GetContentRegionAvail().y);
-        const float consoleHeight = std::clamp(m_ConsoleHeight, 60.0f, std::max(60.0f, availableHeight - 80.0f));
-        const float sceneHeight = m_ShowConsole ? std::max(1.0f, availableHeight - consoleHeight - 5.0f) : availableHeight;
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
-        if (ImGui::BeginChild("Scene", ImVec2(0.0f, sceneHeight), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        else
         {
-            const auto position = ImGui::GetCursorScreenPos();
-            const auto size = ImGui::GetContentRegionAvail();
-            const auto scale = ImGui::GetIO().DisplayFramebufferScale;
-            const auto left = static_cast<int32_t>(std::ceil((position.x - viewport->Pos.x) * scale.x));
-            const auto top = static_cast<int32_t>(std::ceil((position.y - viewport->Pos.y) * scale.y));
-            const auto right = static_cast<int32_t>(std::floor((position.x + std::max(size.x, 0.0f) - viewport->Pos.x) * scale.x));
-            const auto bottom = static_cast<int32_t>(std::floor((position.y + std::max(size.y, 0.0f) - viewport->Pos.y) * scale.y));
-            sceneRect = { left, top, static_cast<uint32_t>(std::max(right - left, 0)), static_cast<uint32_t>(std::max(bottom - top, 0)) };
+            m_Viewport.CancelInteraction();
         }
-        ImGui::EndChild();
-        if (m_ShowConsole)
-        {
-            ImGui::InvisibleButton("ConsoleSplitter", ImVec2(-1.0f, 5.0f));
-            const bool dragging = ImGui::IsItemActive();
-            const bool hovered = ImGui::IsItemHovered();
-            if (dragging)
-            {
-                m_ConsoleHeight = std::clamp(consoleHeight - ImGui::GetIO().MouseDelta.y, 60.0f, std::max(60.0f, availableHeight - 80.0f));
-            }
-            if (hovered || dragging)
-            {
-                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-            }
-            ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                                                      ImGui::GetColorU32(dragging ? ImGuiCol_SeparatorActive : (hovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator)));
-        }
-        ImGui::PopStyleVar();
-        if (m_ShowConsole)
-        {
-            if (ImGui::BeginChild("Console", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_MenuBar))
-            {
-                if (ImGui::BeginMenuBar())
-                {
-                    ImGui::TextUnformatted("Console");
-                    ImGui::EndMenuBar();
-                }
-                m_Console.Draw();
-            }
-            ImGui::EndChild();
-        }
-
-        ImGui::TableNextColumn();
-        if (ImGui::BeginChild("Inspector", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding))
-        {
-            DrawInspector();
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-        ImGui::EndTable();
+        ImGui::End();
+    }
+    else
+    {
+        m_Viewport.CancelInteraction();
+    }
+    if (m_ShowConsole)
+    {
+        if (ImGui::Begin("Console", &m_ShowConsole))
+            m_Console.Draw();
+        ImGui::End();
     }
     ImGui::PopStyleVar(2);
-    ImGui::End();
     return sceneRect;
+}
+
+const RenderView& SceneEditor::GetRenderView() const
+{
+    return m_Viewport.GetRenderView();
 }
 
 void SceneEditor::ClearSelection()
@@ -140,10 +196,6 @@ bool SceneEditor::IsCloseRequested() const
 
 void SceneEditor::DrawMenuBar()
 {
-    if (!ImGui::BeginMenuBar())
-    {
-        return;
-    }
     if (ImGui::BeginMenu("File"))
     {
         ImGui::MenuItem("New Scene", nullptr, false, false);
@@ -169,7 +221,23 @@ void SceneEditor::DrawMenuBar()
     }
     if (ImGui::BeginMenu("Window"))
     {
-        ImGui::MenuItem("Console", nullptr, &m_ShowConsole);
+        bool visibilityChanged = ImGui::MenuItem("Hierarchy", nullptr, &m_ShowHierarchy);
+        visibilityChanged |= ImGui::MenuItem("Scene", nullptr, &m_ShowScene);
+        visibilityChanged |= ImGui::MenuItem("Inspector", nullptr, &m_ShowInspector);
+        visibilityChanged |= ImGui::MenuItem("Console", nullptr, &m_ShowConsole);
+        if (visibilityChanged)
+        {
+            ImGui::MarkIniSettingsDirty();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Save Layout"))
+            SaveLayout();
+        if (ImGui::MenuItem("Reset Layout"))
+        {
+            m_ShowHierarchy = m_ShowScene = m_ShowInspector = m_ShowConsole = true;
+            m_ResetLayout = true;
+            ImGui::MarkIniSettingsDirty();
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help"))
@@ -177,7 +245,6 @@ void SceneEditor::DrawMenuBar()
         ImGui::TextUnformatted("SnowyArk Engine");
         ImGui::EndMenu();
     }
-    ImGui::EndMenuBar();
 }
 
 void SceneEditor::Select(const Entity entity)
@@ -236,7 +303,7 @@ void SceneEditor::DrawHierarchy(Scene& scene)
         }
         ImGui::PopID();
     }
-    if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !hoveredEntity)
+    if (ImGui::IsWindowHovered() && ImGui::GetCurrentWindow()->InnerRect.Contains(ImGui::GetIO().MousePos) && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !hoveredEntity)
     {
         ClearSelection();
     }

@@ -64,7 +64,8 @@ bool Application::Initialize(Window& window)
     return true;
 }
 
-void Application::Tick(const float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay, const std::optional<Rect2D> sceneViewport)
+void Application::Tick(const float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay, const std::optional<Rect2D> sceneViewport, const std::optional<RenderView> renderView,
+                       const RenderPipeline::SceneOutput& sceneOutput)
 {
     if (m_World == nullptr || m_ShuttingDown)
     {
@@ -85,7 +86,7 @@ void Application::Tick(const float deltaTime, const std::function<void(GALComman
     {
         return;
     }
-    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_World->GetScene(), drawOverlay, sceneViewport);
+    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_World->GetScene(), drawOverlay, sceneViewport, renderView, sceneOutput);
     m_Device->EndFrame(*m_SwapChain);
 }
 

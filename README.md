@@ -15,7 +15,7 @@ cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-构建成功并通过测试后, 在同一终端运行 `./Build/Develop/Source/Editor/SnowyArkEditor.exe`, 三栏编辑器中可选择并编辑三个示例模型. Release 构建, GPU 测试和 Rider 设置见 [构建与运行](Engine/Docs/Building.md).
+构建成功并通过测试后, 在同一终端运行 `./Build/Develop/Source/Editor/SnowyArkEditor.exe`, 可在编辑器中选择并编辑三个示例模型. 面板布局, 相机导航和 Gizmo 操作见 [编辑器 UI](Engine/Docs/Architecture.md#编辑器-ui); Release 构建, GPU 测试和 Rider 设置见 [构建与运行](Engine/Docs/Building.md).
 
 ## 开发文档
 
@@ -34,6 +34,7 @@ ctest --preset Develop
 | [GLM](https://github.com/g-truc/glm) | 向量与矩阵 | MIT 或 Happy Bunny |
 | [EnTT](https://github.com/skypjack/entt) | Scene 实体与数据组件存储 | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 编辑器 UI | MIT |
+| [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | Transform Gizmo | MIT |
 | [Hazel](https://github.com/TheCherno/Hazel) | 对象和组件菜单适配 | [Apache-2.0](Engine/ThirdParty/Hazel/LICENSE.txt), [来源与修改说明](Engine/ThirdParty/Hazel/NOTICE.txt) |
 | [spdlog](https://github.com/gabime/spdlog) | 日志 | MIT |
 | [stb](https://github.com/nothings/stb) | 图像解码 | MIT 或 Public Domain |
