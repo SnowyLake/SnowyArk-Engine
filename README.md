@@ -15,7 +15,7 @@ cmake --build Build/Develop
 ctest --preset Develop
 ```
 
-构建成功并通过测试后, 在同一终端运行 `./Build/Develop/Source/Editor/SnowyArkEditor.exe`, 窗口中应显示三个模型和控制中间模型的面板. Release 构建, GPU 测试和 Rider 设置见 [构建与运行](Engine/Docs/Building.md).
+构建成功并通过测试后, 在同一终端运行 `./Build/Develop/Source/Editor/SnowyArkEditor.exe`, 三栏编辑器中可选择并编辑三个示例模型. Release 构建, GPU 测试和 Rider 设置见 [构建与运行](Engine/Docs/Building.md).
 
 ## 开发文档
 
@@ -23,7 +23,7 @@ ctest --preset Develop
 
 ## 第三方依赖
 
-引擎直接使用的库与开发工具如下. C++ 依赖由 vcpkg 管理, 固定版本见 [依赖清单](Engine/vcpkg.json); 构建环境见 [构建与运行](Engine/Docs/Building.md).
+引擎直接使用的库, 代码来源与开发工具如下. C++ 库依赖由 vcpkg 管理, 固定版本见 [依赖清单](Engine/vcpkg.json); 构建环境见 [构建与运行](Engine/Docs/Building.md).
 
 | 项目 | 用途 | 许可摘要 |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ ctest --preset Develop
 | [GLM](https://github.com/g-truc/glm) | 向量与矩阵 | MIT 或 Happy Bunny |
 | [EnTT](https://github.com/skypjack/entt) | Scene 实体与数据组件存储 | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 编辑器 UI | MIT |
+| [Hazel](https://github.com/TheCherno/Hazel) | 对象和组件菜单适配 | [Apache-2.0](Engine/ThirdParty/Hazel/LICENSE.txt), [来源与修改说明](Engine/ThirdParty/Hazel/NOTICE.txt) |
 | [spdlog](https://github.com/gabime/spdlog) | 日志 | MIT |
 | [stb](https://github.com/nothings/stb) | 图像解码 | MIT 或 Public Domain |
 | [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | OBJ 网格导入 | MIT |
@@ -44,4 +45,4 @@ humanizer-zh-next 的完整副本位于 [.agents/skills/humanizer-zh-next](.agen
 
 ## 许可证
 
-引擎代码使用 [MIT License](LICENSE). 示例模型和纹理的独立许可见 [VikingRoom.LICENSE.txt](Engine/Assets/Models/VikingRoom.LICENSE.txt).
+引擎自有代码使用 [MIT License](LICENSE); 适配自 Hazel 的菜单代码保留上表中的 Apache-2.0 声明. 示例模型和纹理的独立许可见 [VikingRoom.LICENSE.txt](Engine/Assets/Models/VikingRoom.LICENSE.txt).

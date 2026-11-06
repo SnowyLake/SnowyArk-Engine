@@ -40,5 +40,10 @@ snowyark_add_slang_shader(SnowyArkCompositeShader
     OUTPUT_NAME Composite.spv
     SOURCES "${PROJECT_SOURCE_DIR}/Assets/Shaders/Passes/Composite.slang"
 )
+snowyark_add_slang_shader(SnowyArkImGuiShader
+    OUTPUT_NAME ImGui.spv
+    SOURCES "${PROJECT_SOURCE_DIR}/Assets/Shaders/Passes/ImGui.slang"
+    ENTRY_POINTS main
+)
 snowyark_deploy_sample_assets(SnowyArkEditor)
 snowyark_deploy_validation(SnowyArkEditor)

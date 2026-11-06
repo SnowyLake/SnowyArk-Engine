@@ -43,7 +43,7 @@
 
 ## Shader
 
-[`CMake/Shaders.cmake`](../CMake/Shaders.cmake) 从 vcpkg host 工具目录选择 `slangc`, 不搜索系统 SDK 或 `PATH`. Shader 显式登记, 以 `MainVertex` / `MainFragment` 为入口编译 SPIR-V; 构建规则同时依赖源文件和编译器文件.
+[`CMake/Shaders.cmake`](../CMake/Shaders.cmake) 从 vcpkg host 工具目录选择 `slangc`, 不搜索系统 SDK 或 `PATH`. Shader 显式登记, 默认以 `MainVertex` / `MainFragment` 为入口编译 SPIR-V; 通过 `ENTRY_POINTS` 可指定实际入口. 构建规则同时依赖源文件和编译器文件.
 
 `ShaderLibrary::Load(relativePath)` 从可执行文件旁的 `Shaders/` 目录读取 SPIR-V, 拒绝缺失, 空, 非 4 字节倍数及超出可表示范围的文件, 打开, 定长或读取失败时返回 `false`. 同路径成功加载会替换原内容.
 
@@ -51,8 +51,10 @@
 
 模型 Shader 使用 set 0 的 MVP `Uniform` 和 combined texture sampler. 全屏合成通过 `SV_VulkanVertexID` 生成三角形, 无顶点缓冲. 颜色编码和资源状态见 [GAL](GAL.md).
 
+[`ImGui.slang`](../Assets/Shaders/Passes/ImGui.slang) 只编译 fragment 入口 `main`, 匹配官方 ImGui Vulkan backend 的固定入口. 输入 location 0/1 分别为颜色和 UV; Texture2D 位于 set 0 / binding 0, SamplerState 位于 set 1 / binding 0. Shader 使用标准 sRGB 分段函数解码顶点 RGB, Alpha 与采样值保持原有含义. `VulkanUIRenderer` 通过 `CustomShaderFragCreateInfo` 提供此 SPIR-V, 其成员 `ShaderLibrary` 保留数据直到 backend 关闭, 满足官方接口的借用期限.
+
 ## 源资产与许可
 
-源资产在 `Engine/Assets/`, 构建按内容变化部署到程序旁, 不要求重新链接. Editor 需要模型, 配套纹理和模型/合成 Shader; Tests 另需 Checker 图和专用探针 Shader. 公共示例资产由 `CMake/Assets.cmake` 部署, 各目标 CMake 只追加自身所需的测试资产.
+源资产在 `Engine/Assets/`, 构建按内容变化部署到程序旁, 不要求重新链接. Editor 需要模型, 配套纹理和模型/合成/ImGui Shader; Tests 另需 Checker 图和专用探针 Shader. 公共示例资产由 `CMake/Assets.cmake` 部署, 各目标 CMake 只追加自身所需的测试资产.
 
 Viking room 模型和纹理由 nigelgoh 创作, 本仓库使用 Vulkan 教程分发版本, 采用 CC BY 4.0, 独立于代码的 MIT 许可. 来源, 修改说明与许可证以 [VikingRoom.LICENSE.txt](../Assets/Models/VikingRoom.LICENSE.txt) 为准, 许可文件必须随模型分发. `Checker.png` 为仓库自有测试图.

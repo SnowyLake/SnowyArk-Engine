@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <glm/mat4x4.hpp>
@@ -13,6 +14,7 @@
 #include <Runtime/GAL/GALResourceSet.h>
 #include <Runtime/GAL/GALSampler.h>
 #include <Runtime/GAL/GALTexture.h>
+#include <Runtime/GAL/GraphicsTypes.h>
 #include <Runtime/Mesh/MeshData.h>
 
 namespace SnowyArk
@@ -76,13 +78,16 @@ public:
     /// Renders active MeshRenderer + Transform entities after World::Update, then composites the completed slot into the swapchain.
     /// Call once per successful BeginFrame on the creating device; no Entity or component references are retained.
     /// Grows per-object bindings and replaces resized targets only in the completed slot, without extra GPU waits.
+    /// sceneViewport is in framebuffer pixels, clipped to the swapchain extent. An empty rectangle skips scene drawing; nullopt uses the full extent.
     /// drawOverlay is borrowed for this call and runs last inside the final color-only pass.
-    void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay = {});
+    void Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay = {},
+                std::optional<Rect2D> sceneViewport = std::nullopt);
 
     /// Releases pass resources. The creating device must still be alive, and GPU use must already have finished.
     void Shutdown();
 
 private:
+    static Rect2D ClipSceneViewport(std::optional<Rect2D> viewport, Extent2D extent);
     static void CollectModels(const Scene& scene, std::vector<glm::mat4>& models);
     static void UpdateFrameTargets(GALDevice& device, FrameResources& frame, Extent2D extent, const GALPipelineState& compositionPipeline, const GALSampler& sampler);
 };

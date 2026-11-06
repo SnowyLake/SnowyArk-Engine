@@ -69,7 +69,7 @@ Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/
    ./Build/Develop/Source/Editor/SnowyArkEditor.exe
    ```
 
-   窗口中应显示三个模型, 两侧模型自动旋转, 面板可控制中间模型. Release 使用对应目录. 程序按可执行文件位置查找资产, 不依赖启动工作目录; 移动程序时须保留旁边的资产目录和许可, 见 [源资产与许可](Assets.md#源资产与许可).
+   窗口分为 Hierarchy, Scene 和 Inspector 三栏, 顶部是菜单, Scene 下方是 Console. 在左侧选择三个示例对象之一, 右侧可修改名称, 切换 Active, 编辑 Transform; 中央画面即时更新. 数值可拖动或 Ctrl+单击键入, XYZ 按钮可复位对应分量. 在 Hierarchy 空白处右键可新建实体, 对象行右键可删除; Inspector 的 Add Component 添加组件, 各组件的 `...` 菜单可移除组件. 栏间和 Console 分隔线均可拖动. 修改只保留在当前内存场景, 详细行为见 [编辑器 UI](Architecture.md#编辑器-ui). Release 使用对应目录. 程序按可执行文件位置查找资产, 不依赖启动工作目录; 移动程序时须保留旁边的资产目录和许可, 见 [源资产与许可](Assets.md#源资产与许可).
 
 ### 缓存与增量构建
 
@@ -160,7 +160,7 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 ### 源文件与目标
 
 - Runtime, Editor, EditorUI 和 Tests 用 `GLOB_RECURSE CONFIGURE_DEPENDS` 收集各自范围内的 `.cpp` 和 `.h`. Runtime 排除 `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/`, Editor 可执行目标排除 `Editor/UI/`; `SnowyArkEditorUI` 单独收集这三个目录. 新增普通源文件不需要逐项登记. 收集不扫描整个 `Source/`, ThirdParty, 资产或构建目录. Slang 源文件在 `Engine/Assets/Shaders/`, 由 `Engine/CMake/Shaders.cmake` 显式登记并调用 `slangc`.
-- Editor 与 Tests 的共同模型, 纹理和 Shader 由 `CMake/Assets.cmake` 部署; 测试专用资产留在 Tests 目标. 每次构建执行 `copy_if_different`, 保证资产修改和删除副本后无需重新链接即可部署.
+- Editor 与 Tests 的共同模型, 纹理和 Shader 由 `CMake/Assets.cmake` 部署, 同时将适配代码的 Hazel 许可证与来源说明复制到程序旁的 `Licenses/Hazel/`; 测试专用资产留在 Tests 目标. 每次构建执行 `copy_if_different`, 保证资产和许可修改或删除副本后无需重新链接即可部署.
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
 

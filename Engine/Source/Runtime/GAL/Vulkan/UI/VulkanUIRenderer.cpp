@@ -34,6 +34,11 @@ VulkanUIRenderer::VulkanUIRenderer(const vk::Instance instance, const vk::Physic
     {
         Log::Fatal("ImGui requires a current context without a renderer and at least two in-flight slots.");
     }
+    if (!m_Shaders.Load("Passes/ImGui.spv"))
+    {
+        Log::Fatal("Failed to load the ImGui fragment shader.");
+    }
+    const auto& fragmentShader = m_Shaders.GetSpirv("Passes/ImGui.spv");
     const VkFormat color = static_cast<VkFormat>(VulkanUtils::ToVkFormat(colorFormat));
     ImGui_ImplVulkan_InitInfo info {};
     info.ApiVersion = VK_API_VERSION_1_4;
@@ -48,6 +53,7 @@ VulkanUIRenderer::VulkanUIRenderer(const vk::Instance instance, const vk::Physic
     info.ImageCount = frameCount;
     info.UseDynamicRendering = true;
     info.CheckVkResultFn = CheckResult;
+    info.CustomShaderFragCreateInfo = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = fragmentShader.size() * sizeof(uint32_t), .pCode = fragmentShader.data() };
     info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     auto& rendering = info.PipelineInfoMain.PipelineRenderingCreateInfo;
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;

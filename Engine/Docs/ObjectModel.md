@@ -17,7 +17,7 @@
 
 本文面向编写场景, 脚本和系统的开发者. 对象核心位于 [Runtime/World](../Source/Runtime/World/), 脚本机制位于 [Runtime/Scripting](../Source/Runtime/Scripting/), 空间变换位于 [Runtime/Transform](../Source/Runtime/Transform/). 实体和数据组件使用 EnTT 保存, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统和 `ScriptSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 这三部分只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
 
-当前实现支持单线程 World 更新, 实体名称属性, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. `Transform`, `MeshRenderer` 和 `ScriptComponent` 继承公共基类 `Component`, 通过 `GetEntity()` 取得所属实体. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示, 尚未实现场景文件, Inspector 或网格/材质资产引用. 整体状态见 [当前范围](Architecture.md#当前范围).
+当前实现支持单线程 World 更新, 实体名称属性, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. `Transform`, `MeshRenderer` 和 `ScriptComponent` 继承公共基类 `Component`, 通过 `GetEntity()` 取得所属实体. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示; [编辑器 UI](Architecture.md#编辑器-ui) 通过现有接口编辑对象和组件. 场景文件与网格/材质资产引用尚未实现. 整体状态见 [当前范围](Architecture.md#当前范围).
 
 | 类型 | 职责 |
 | --- | --- |

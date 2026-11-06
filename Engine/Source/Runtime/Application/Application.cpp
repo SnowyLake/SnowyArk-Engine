@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/GAL/CleanupWait.h>
@@ -63,7 +64,7 @@ bool Application::Initialize(Window& window)
     return true;
 }
 
-void Application::Tick(const float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay)
+void Application::Tick(const float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay, const std::optional<Rect2D> sceneViewport)
 {
     if (m_World == nullptr || m_ShuttingDown)
     {
@@ -84,7 +85,7 @@ void Application::Tick(const float deltaTime, const std::function<void(GALComman
     {
         return;
     }
-    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_World->GetScene(), drawOverlay);
+    m_RenderPipeline.Render(*m_Device, *commandBuffer, *m_SwapChain, m_World->GetScene(), drawOverlay, sceneViewport);
     m_Device->EndFrame(*m_SwapChain);
 }
 

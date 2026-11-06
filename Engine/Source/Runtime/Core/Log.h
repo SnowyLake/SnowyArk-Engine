@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace SnowyArk
 {
@@ -15,9 +18,24 @@ enum class LogLevel
     Error
 };
 
+struct LogMessage
+{
+    LogLevel level;
+    std::string text;
+};
+
 class Log
 {
+private:
+    struct History;
+
 public:
+    static constexpr size_t HistoryCapacity = 1024;
+
+    /// Copies the bounded, thread-safe history only when revision has changed. Initialize the caller's revision to zero.
+    static bool CopyHistory(uint64_t& revision, std::vector<LogMessage>& messages);
+    static void ClearHistory();
+
     /// Writes a log line at the given severity.
     static void Write(LogLevel level, std::string_view message);
 
@@ -60,6 +78,9 @@ public:
     {
         Fatal(std::string_view { std::format(fmt, std::forward<Args>(args)...) });
     }
+
+private:
+    static History& GetHistory();
 };
 
 }

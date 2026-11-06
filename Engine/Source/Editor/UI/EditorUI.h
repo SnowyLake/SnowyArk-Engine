@@ -31,7 +31,6 @@ public:
     [[nodiscard]] bool Initialize(Window& window, GALDevice& device, const GALSwapChain& swapChain);
     void BeginFrame();
     void EndFrame();
-    void DrawModelPanel(float& rotationDegrees);
 
     /// Borrowed until Shutdown; draw once at the end of the final color-only swapchain pass.
     GALUIRenderer* GetRenderer() const;

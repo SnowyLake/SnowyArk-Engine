@@ -4,6 +4,7 @@ function(snowyark_deploy_sample_assets target)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_PROPERTY:SnowyArkTriangleShader,SNOWYARK_SHADER_OUTPUT>"
             "$<TARGET_PROPERTY:SnowyArkCompositeShader,SNOWYARK_SHADER_OUTPUT>"
+            "$<TARGET_PROPERTY:SnowyArkImGuiShader,SNOWYARK_SHADER_OUTPUT>"
             "$<TARGET_FILE_DIR:${target}>/Shaders/Passes"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/Textures"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -14,7 +15,12 @@ function(snowyark_deploy_sample_assets target)
             "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.obj"
             "${PROJECT_SOURCE_DIR}/Assets/Models/VikingRoom.LICENSE.txt"
             "$<TARGET_FILE_DIR:${target}>/Models"
-        DEPENDS SnowyArkCompositeShader SnowyArkTriangleShader
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/Licenses/Hazel"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PROJECT_SOURCE_DIR}/ThirdParty/Hazel/LICENSE.txt"
+            "${PROJECT_SOURCE_DIR}/ThirdParty/Hazel/NOTICE.txt"
+            "$<TARGET_FILE_DIR:${target}>/Licenses/Hazel"
+        DEPENDS SnowyArkCompositeShader SnowyArkTriangleShader SnowyArkImGuiShader
         COMMENT "Deploying sample assets for ${target}"
     )
     add_dependencies(${target} ${target}Assets)

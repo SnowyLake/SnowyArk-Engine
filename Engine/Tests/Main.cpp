@@ -486,6 +486,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     sceneWorld.reset();
     RunSceneRenderingChecks(*device, *swapChain, shaders, renderPipeline);
     RunUIChecks(window, *device, *swapChain, renderPipeline);
+    RunUIColorChecks(window, *device, *swapChain, shaders);
     textureResources.reset();
     renderPipeline.Shutdown();
     Require(renderPipeline.Initialize(*device, shaders, *swapChain), "Render pipeline reinitializes after shutdown");
@@ -601,11 +602,13 @@ int main(const int argc, char* argv[])
         return TestRunner::FailureCount() == 0 ? 0 : 1;
     }
 
+    TestRunner::RunLogHistoryChecks();
     TestRunner::RunTransformChecks();
     TestRunner::RunImageChecks();
     TestRunner::RunMeshChecks();
     TestRunner::RunSceneChecks();
     TestRunner::RunSceneRenderChecks();
+    TestRunner::RunSceneEditorChecks();
 
     {
         Application application;

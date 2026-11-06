@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <optional>
 #include <vector>
 
 #include <TestRunner.h>
@@ -15,6 +18,21 @@ namespace SnowyArk
 
 void TestRunner::RunSceneRenderChecks()
 {
+    constexpr Extent2D framebuffer { .width = 800, .height = 600 };
+    const auto checkViewport = [&](const std::optional<Rect2D> input, const Rect2D expected, const char* message)
+    {
+        const auto actual = RenderPipeline::ClipSceneViewport(input, framebuffer);
+        Require(actual.x == expected.x && actual.y == expected.y && actual.width == expected.width && actual.height == expected.height, message);
+    };
+    checkViewport(std::nullopt, { .width = 800, .height = 600 }, "Default scene viewport covers the framebuffer");
+    checkViewport(Rect2D { .x = 100, .y = 50, .width = 400, .height = 300 }, { .x = 100, .y = 50, .width = 400, .height = 300 }, "Scene viewport preserves an in-bounds offset");
+    checkViewport(Rect2D { .x = 700, .y = 500, .width = 200, .height = 200 }, { .x = 700, .y = 500, .width = 100, .height = 100 }, "Scene viewport clips the right and bottom edges");
+    checkViewport(Rect2D { .x = -20, .y = -30, .width = 100, .height = 80 }, { .width = 80, .height = 50 }, "Scene viewport clips negative coordinates");
+    checkViewport(Rect2D { .x = 30, .y = 40, .height = 100 }, {}, "Zero-width scene viewport is empty");
+    checkViewport(Rect2D { .x = 800, .y = 20, .width = 40, .height = 100 }, {}, "Out-of-bounds scene viewport is empty");
+    checkViewport(Rect2D { .x = 700, .y = 500, .width = std::numeric_limits<uint32_t>::max(), .height = std::numeric_limits<uint32_t>::max() }, { .x = 700, .y = 500, .width = 100, .height = 100 },
+                  "Scene viewport clipping does not overflow");
+
     World sceneWorld;
     auto& scene = sceneWorld.GetScene();
     std::vector<glm::mat4> models { glm::mat4(1.0f) };

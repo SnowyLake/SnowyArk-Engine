@@ -2,39 +2,20 @@
 
 #include <chrono>
 
-#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
 
 #include <Editor/UI/EditorUI.h>
+#include <Editor/UI/SceneEditor.h>
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/Rendering/MeshRenderer.h>
-#include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/Transform/Transform.h>
 #include <Runtime/World/Scene.h>
 #include <Runtime/World/World.h>
 
 namespace SnowyArk
 {
-
-class EditorApplication::RotateModel : public ScriptComponent
-{
-private:
-    const float k_DegreesPerSecond;
-
-public:
-    explicit RotateModel(const float degreesPerSecond)
-        : k_DegreesPerSecond(degreesPerSecond)
-    {
-    }
-
-    void Update(const float deltaTime) override
-    {
-        auto& transform = GetEntity().GetComponent<Transform>();
-        transform.rotation = glm::normalize(transform.rotation * glm::angleAxis(glm::radians(k_DegreesPerSecond * deltaTime), glm::vec3(0.0f, 0.0f, 1.0f)));
-        transform.dirty = true;
-    }
-};
 
 int EditorApplication::Run()
 {
@@ -59,7 +40,7 @@ int EditorApplication::Run()
     }
 
     auto& scene = application.GetWorld().GetScene();
-    Entity controlled;
+    SceneEditor sceneEditor;
     for (int index = 0; index < 3; ++index)
     {
         auto entity = scene.CreateEntity(index == 1 ? "Center room" : (index == 0 ? "Left room" : "Right room"));
@@ -67,19 +48,11 @@ int EditorApplication::Run()
         transform.position = glm::vec3(-0.70710678f, 0.70710678f, 0.0f) * (static_cast<float>(index) - 1.0f) * 1.05f;
         transform.scale = glm::vec3(index == 1 ? 0.55f : 0.45f);
         entity.AddComponent<MeshRenderer>();
-        if (index == 1)
-        {
-            controlled = entity;
-        }
-        else
-        {
-            entity.AddScript<RotateModel>(index == 0 ? 30.0f : -45.0f);
-        }
     }
 
-    float rotationDegrees = 0.0f;
+    Log::Info("Editor ready.");
     auto previousTime = std::chrono::steady_clock::now();
-    while (!window.ShouldClose())
+    while (!window.ShouldClose() && !sceneEditor.IsCloseRequested())
     {
         const bool wasDrawable = window.HasDrawableExtent();
         if (wasDrawable)
@@ -94,14 +67,12 @@ int EditorApplication::Run()
         const float deltaTime = wasDrawable && window.HasDrawableExtent() ? std::chrono::duration<float>(now - previousTime).count() : 0.0f;
         previousTime = now;
         ui.BeginFrame();
-        ui.DrawModelPanel(rotationDegrees);
+        const auto sceneRect = sceneEditor.Draw(scene);
         ui.EndFrame();
-        auto& transform = controlled.GetComponent<Transform>();
-        transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
-        transform.dirty = true;
-        application.Tick(deltaTime, [&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); });
+        application.Tick(deltaTime, [&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); }, sceneRect);
     }
 
+    sceneEditor.ClearSelection();
     ui.Shutdown();
     application.Shutdown();
     return 0;

@@ -7,6 +7,7 @@
 #include <imgui.h>
 
 #include <Editor/UI/EditorUI.h>
+#include <Editor/UI/SceneEditor.h>
 #include <Runtime/Application/Application.h>
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
@@ -34,12 +35,13 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
     }
     Require(!ui.Initialize(window, device, swapChain), "Repeated ImGui initialization preserves the live context");
     uint32_t rendered = 0;
-    float rotationDegrees = 0.0f;
+    SceneEditor sceneEditor;
     World sceneWorld;
     auto& scene = sceneWorld.GetScene();
     auto model = scene.CreateEntity("UI model");
     model.AddComponent<Transform>();
     model.AddComponent<MeshRenderer>();
+    sceneEditor.Select(model);
     for (uint32_t attempt = 0; attempt < 40 && rendered < 12; ++attempt)
     {
         window.PumpEvents();
@@ -49,14 +51,15 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
             continue;
         }
         ui.BeginFrame();
+        Rect2D sceneRect;
         if (rendered % 3 != 1)
         {
-            ui.DrawModelPanel(rotationDegrees);
+            sceneRect = sceneEditor.Draw(scene);
         }
         ui.EndFrame();
         if (rendered % 3 != 1)
         {
-            Require(ImGui::GetDrawData()->TotalVtxCount > 0, "Model panel produces UI geometry");
+            Require(ImGui::GetDrawData()->TotalVtxCount > 0, "Scene editor produces UI geometry");
         }
         RequireThrows([&] { ui.GetRenderer()->Render(*commands); }, "ImGui rejects drawing outside an active rendering pass");
         if (rendered == 0)
@@ -66,18 +69,16 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
             RequireThrows([&] { ui.GetRenderer()->Render(*commands); }, "ImGui rejects a color attachment that differs from its pipeline format");
             commands->EndRendering();
         }
-        auto& transform = model.GetComponent<Transform>();
-        transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
-        transform.dirty = true;
         sceneWorld.Update(0.0f);
-        renderPipeline.Render(device, *commands, swapChain, scene,
-                              [&](GALCommandBuffer& overlayCommands)
-                              {
-                                  ui.GetRenderer()->Render(overlayCommands);
-                                  RequireThrows([&] { overlayCommands.Draw(3, 1); }, "UI invalidates cached GAL bindings inside the active pass");
-                              });
+        renderPipeline.Render(
+            device, *commands, swapChain, scene,
+            [&](GALCommandBuffer& overlayCommands)
+            {
+                ui.GetRenderer()->Render(overlayCommands);
+                RequireThrows([&] { overlayCommands.Draw(3, 1); }, "UI invalidates cached GAL bindings inside the active pass");
+            },
+            sceneRect);
         device.EndFrame(swapChain);
-        rotationDegrees += 30.0f;
         ++rendered;
         if (rendered == 5)
         {
@@ -164,11 +165,14 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         }
         uint32_t prepared = 0;
         uint32_t drawn = 0;
+        SceneEditor sceneEditor;
+        sceneEditor.Select(model);
+        Rect2D sceneRect;
         const auto prepare = [&]
         {
             ui.BeginFrame();
             float rotationDegrees = static_cast<float>(prepared) * 90.0f;
-            ui.DrawModelPanel(rotationDegrees);
+            sceneRect = sceneEditor.Draw(scene);
             auto& transform = model.GetComponent<Transform>();
             transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
             transform.dirty = true;
@@ -183,7 +187,7 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         };
         application.GetSwapChain().Resize(0, 0);
         prepare();
-        application.Tick(0.5f, overlay);
+        application.Tick(0.5f, overlay, sceneRect);
         Require(prepared == 1 && drawn == 0 && elapsed == 0.75f && model.GetComponent<Transform>().localToWorld[3][0] == 0.75f,
                 "Skipped acquisition still runs input and Scene simulation, but does not render UI");
         application.GetSwapChain().Resize(window.GetWidth(), window.GetHeight());
@@ -191,7 +195,7 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         {
             window.PumpEvents();
             prepare();
-            application.Tick(0.125f, overlay);
+            application.Tick(0.125f, overlay, sceneRect);
         }
         Require(drawn == 4 && prepared >= drawn + 1 && elapsed == 0.75f + static_cast<float>(prepared - 1) * 0.125f, "Simulation advances on every Tick across skipped frames and ring reuse");
         for (uint32_t attempt = 0; attempt < 16; ++attempt)

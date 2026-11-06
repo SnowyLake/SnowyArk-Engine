@@ -1,7 +1,10 @@
 #include <Runtime/Rendering/RenderPipeline.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -102,53 +105,60 @@ bool RenderPipeline::Initialize(GALDevice& device, ShaderLibrary& shaders, const
     return true;
 }
 
-void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay)
+void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, const GALSwapChain& swapChain, const Scene& scene, const std::function<void(GALCommandBuffer&)>& drawOverlay,
+                            const std::optional<Rect2D> sceneViewport)
 {
-    const Extent2D extent = swapChain.GetExtent();
-    CollectModels(scene, m_Models);
+    const Rect2D rect = ClipSceneViewport(sceneViewport, swapChain.GetExtent());
     auto& frame = m_Frames.at(commandBuffer.GetFrameIndex());
-    UpdateFrameTargets(device, frame, extent, *m_CompositionPipeline, *m_CompositionSampler);
-    while (frame.objects.size() < m_Models.size())
-    {
-        auto uniforms = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(RenderTransforms) });
-        const UniformBufferBinding binding { .binding = 0, .buffer = uniforms.get(), .size = sizeof(RenderTransforms) };
-        const SampledTextureBinding textureBinding { .binding = 1, .texture = m_Texture.get(), .sampler = m_Sampler.get() };
-        auto resources = device.CreateResourceSet(*m_Pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
-        frame.objects.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources) });
-    }
-    auto transforms = RenderTransforms::Create(glm::mat4(1.0f), extent);
-    for (size_t index = 0; index < m_Models.size(); ++index)
-    {
-        transforms.SetModel(m_Models[index]);
-        frame.objects[index].uniforms->Write(std::as_bytes(std::span { &transforms, 1 }));
-    }
-    const Viewport viewport { .x = 0.0f, .y = static_cast<float>(extent.height), .width = static_cast<float>(extent.width), .height = -static_cast<float>(extent.height) };
-    const Rect2D scissor { .x = 0, .y = 0, .width = extent.width, .height = extent.height };
     constexpr Color clearColor { .r = 0.08f, .g = 0.08f, .b = 0.10f, .a = 1.0f };
-
-    commandBuffer.TransitionTexture(*frame.color, TextureState::ColorAttachment);
-    commandBuffer.TransitionTexture(*frame.depth, TextureState::DepthAttachment);
-    commandBuffer.BeginRendering({ .color = { .texture = frame.color.get(), .clearValue = clearColor }, .depth = { .texture = frame.depth.get() } });
-    commandBuffer.SetPipeline(*m_Pipeline);
-    commandBuffer.SetVertexBuffer(*m_VertexBuffer);
-    commandBuffer.SetIndexBuffer(*m_IndexBuffer, IndexType::UInt32);
-    commandBuffer.SetViewport(viewport);
-    commandBuffer.SetScissor(scissor);
-    for (size_t index = 0; index < m_Models.size(); ++index)
+    if (rect.width != 0 && rect.height != 0)
     {
-        commandBuffer.SetResourceSet(*frame.objects[index].resources);
-        commandBuffer.DrawIndexed(m_IndexCount, 1);
-    }
-    commandBuffer.EndRendering();
+        const Extent2D extent { .width = rect.width, .height = rect.height };
+        CollectModels(scene, m_Models);
+        UpdateFrameTargets(device, frame, extent, *m_CompositionPipeline, *m_CompositionSampler);
+        while (frame.objects.size() < m_Models.size())
+        {
+            auto uniforms = device.CreateBuffer({ .usage = BufferUsage::Uniform, .size = sizeof(RenderTransforms) });
+            const UniformBufferBinding binding { .binding = 0, .buffer = uniforms.get(), .size = sizeof(RenderTransforms) };
+            const SampledTextureBinding textureBinding { .binding = 1, .texture = m_Texture.get(), .sampler = m_Sampler.get() };
+            auto resources = device.CreateResourceSet(*m_Pipeline, std::span { &binding, 1 }, std::span { &textureBinding, 1 });
+            frame.objects.push_back({ .uniforms = std::move(uniforms), .resources = std::move(resources) });
+        }
+        auto transforms = RenderTransforms::Create(glm::mat4(1.0f), extent);
+        for (size_t index = 0; index < m_Models.size(); ++index)
+        {
+            transforms.SetModel(m_Models[index]);
+            frame.objects[index].uniforms->Write(std::as_bytes(std::span { &transforms, 1 }));
+        }
+        const Viewport viewport { .x = 0.0f, .y = static_cast<float>(extent.height), .width = static_cast<float>(extent.width), .height = -static_cast<float>(extent.height) };
+        const Rect2D scissor { .width = extent.width, .height = extent.height };
 
-    commandBuffer.TransitionTexture(*frame.color, TextureState::ShaderRead);
+        commandBuffer.TransitionTexture(*frame.color, TextureState::ColorAttachment);
+        commandBuffer.TransitionTexture(*frame.depth, TextureState::DepthAttachment);
+        commandBuffer.BeginRendering({ .color = { .texture = frame.color.get(), .clearValue = clearColor }, .depth = { .texture = frame.depth.get() } });
+        commandBuffer.SetPipeline(*m_Pipeline);
+        commandBuffer.SetVertexBuffer(*m_VertexBuffer);
+        commandBuffer.SetIndexBuffer(*m_IndexBuffer, IndexType::UInt32);
+        commandBuffer.SetViewport(viewport);
+        commandBuffer.SetScissor(scissor);
+        for (size_t index = 0; index < m_Models.size(); ++index)
+        {
+            commandBuffer.SetResourceSet(*frame.objects[index].resources);
+            commandBuffer.DrawIndexed(m_IndexCount, 1);
+        }
+        commandBuffer.EndRendering();
+        commandBuffer.TransitionTexture(*frame.color, TextureState::ShaderRead);
+    }
     commandBuffer.TransitionToColorTarget();
-    commandBuffer.BeginRendering({});
-    commandBuffer.SetPipeline(*m_CompositionPipeline);
-    commandBuffer.SetResourceSet(*frame.composition);
-    commandBuffer.SetViewport({ .width = static_cast<float>(extent.width), .height = static_cast<float>(extent.height) });
-    commandBuffer.SetScissor(scissor);
-    commandBuffer.Draw(3, 1);
+    commandBuffer.BeginRendering({ .color = { .clearValue = clearColor } });
+    if (rect.width != 0 && rect.height != 0)
+    {
+        commandBuffer.SetPipeline(*m_CompositionPipeline);
+        commandBuffer.SetResourceSet(*frame.composition);
+        commandBuffer.SetViewport({ .x = static_cast<float>(rect.x), .y = static_cast<float>(rect.y), .width = static_cast<float>(rect.width), .height = static_cast<float>(rect.height) });
+        commandBuffer.SetScissor(rect);
+        commandBuffer.Draw(3, 1);
+    }
     if (drawOverlay)
     {
         drawOverlay(commandBuffer);
@@ -169,6 +179,23 @@ void RenderPipeline::Shutdown()
     m_IndexCount = 0;
     m_Texture.reset();
     m_Sampler.reset();
+}
+
+Rect2D RenderPipeline::ClipSceneViewport(const std::optional<Rect2D> viewport, const Extent2D extent)
+{
+    if (!viewport)
+    {
+        return { .width = extent.width, .height = extent.height };
+    }
+    const int64_t left = std::max<int64_t>(viewport->x, 0);
+    const int64_t top = std::max<int64_t>(viewport->y, 0);
+    const int64_t right = std::min<int64_t>(static_cast<int64_t>(viewport->x) + viewport->width, extent.width);
+    const int64_t bottom = std::min<int64_t>(static_cast<int64_t>(viewport->y) + viewport->height, extent.height);
+    if (right <= left || bottom <= top)
+    {
+        return {};
+    }
+    return { .x = static_cast<int32_t>(left), .y = static_cast<int32_t>(top), .width = static_cast<uint32_t>(right - left), .height = static_cast<uint32_t>(bottom - top) };
 }
 
 void RenderPipeline::CollectModels(const Scene& scene, std::vector<glm::mat4>& models)

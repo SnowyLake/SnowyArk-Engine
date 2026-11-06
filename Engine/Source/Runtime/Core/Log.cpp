@@ -1,8 +1,10 @@
 #include <Runtime/Core/Log.h>
 
 #include <array>
+#include <deque>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +18,34 @@
 
 namespace SnowyArk
 {
+
+struct Log::History
+{
+    std::mutex mutex;
+    std::deque<LogMessage> messages;
+    uint64_t revision = 1;
+};
+
+bool Log::CopyHistory(uint64_t& revision, std::vector<LogMessage>& messages)
+{
+    auto& history = GetHistory();
+    const std::lock_guard lock(history.mutex);
+    if (revision == history.revision)
+    {
+        return false;
+    }
+    messages.assign(history.messages.begin(), history.messages.end());
+    revision = history.revision;
+    return true;
+}
+
+void Log::ClearHistory()
+{
+    auto& history = GetHistory();
+    const std::lock_guard lock(history.mutex);
+    history.messages.clear();
+    ++history.revision;
+}
 
 void Log::Write(const LogLevel level, const std::string_view message)
 {
@@ -50,6 +80,15 @@ void Log::Write(const LogLevel level, const std::string_view message)
         break;
     }
     loggers[level == LogLevel::Info ? 0 : 1]->log(severity, "{}", message);
+    auto& history = GetHistory();
+    const std::lock_guard lock(history.mutex);
+    const auto name = spdlog::level::to_string_view(severity);
+    history.messages.push_back({ level, std::format("[{}] {}", std::string_view(name.data(), name.size()), message) });
+    if (history.messages.size() > HistoryCapacity)
+    {
+        history.messages.pop_front();
+    }
+    ++history.revision;
 }
 
 void Log::Info(const std::string_view message)
@@ -71,6 +110,12 @@ void Log::Fatal(const std::string_view message)
 {
     Write(LogLevel::Error, message);
     throw std::runtime_error(std::string(message));
+}
+
+Log::History& Log::GetHistory()
+{
+    static History history;
+    return history;
 }
 
 }

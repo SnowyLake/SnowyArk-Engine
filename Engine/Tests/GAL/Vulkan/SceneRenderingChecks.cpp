@@ -146,6 +146,52 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
             }
         }
     }
+    probeSets.clear();
+    const auto framebuffer = swapChain.GetExtent();
+    const Rect2D viewport { .x = static_cast<int32_t>(framebuffer.width / 4), .y = static_cast<int32_t>(framebuffer.height / 4), .width = framebuffer.width / 2, .height = framebuffer.height / 2 };
+    Require(viewport.width != 0 && viewport.height != 0, "Scene viewport test requires a drawable framebuffer");
+    std::vector<const GALTexture*> previousColors(device.GetFrameCount());
+    std::vector<const GALTexture*> previousDepths(device.GetFrameCount());
+    for (uint32_t epoch = 0; epoch < 2; ++epoch)
+    {
+        std::vector<uint32_t> visits(device.GetFrameCount());
+        uint32_t rendered = 0;
+        for (uint32_t attempt = 0; attempt < framesPerEpoch * 8 && rendered < framesPerEpoch; ++attempt)
+        {
+            auto* commands = device.BeginFrame(swapChain);
+            if (commands == nullptr)
+            {
+                continue;
+            }
+            const auto slot = commands->GetFrameIndex();
+            bool overlayCalled = false;
+            const Rect2D requested = epoch == 0 ? viewport : Rect2D {};
+            renderPipeline.Render(device, *commands, swapChain, scene, [&](GALCommandBuffer&) { overlayCalled = true; }, requested);
+            auto& frame = renderPipeline.m_Frames[slot];
+            Require(overlayCalled, "Overlay runs for offset and empty scene viewports");
+            if (epoch == 0)
+            {
+                Require(frame.color->GetExtent().width == viewport.width && frame.color->GetExtent().height == viewport.height && frame.depth->GetExtent().width == viewport.width &&
+                            frame.depth->GetExtent().height == viewport.height,
+                        "Scene color and depth targets match the offset viewport size");
+                previousColors[slot] = frame.color.get();
+                previousDepths[slot] = frame.depth.get();
+            }
+            else
+            {
+                Require(frame.color.get() == previousColors[slot] && frame.depth.get() == previousDepths[slot], "Empty viewport retains the completed slot's scene targets");
+            }
+            device.EndFrame(swapChain);
+            ++visits[slot];
+            ++rendered;
+        }
+        Require(rendered == framesPerEpoch, "Viewport checks render enough frames to reuse every slot");
+        for (const auto visitCount : visits)
+        {
+            Require(visitCount == 2, "Viewport checks visit every frame slot twice");
+        }
+    }
+    device.WaitIdle();
     Log::Info("Scene rendering pixel probes verified zero, one, two and three models across all frame slots.");
 }
 

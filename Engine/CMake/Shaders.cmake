@@ -1,8 +1,15 @@
 function(snowyark_add_slang_shader targetName)
-    cmake_parse_arguments(SHADER "" "OUTPUT_NAME" "SOURCES" ${ARGN})
+    cmake_parse_arguments(SHADER "" "OUTPUT_NAME" "SOURCES;ENTRY_POINTS" ${ARGN})
     if(NOT SHADER_OUTPUT_NAME)
         set(SHADER_OUTPUT_NAME "${targetName}.spv")
     endif()
+    if(NOT SHADER_ENTRY_POINTS)
+        set(SHADER_ENTRY_POINTS MainVertex MainFragment)
+    endif()
+    set(entryArgs)
+    foreach(entryPoint IN LISTS SHADER_ENTRY_POINTS)
+        list(APPEND entryArgs -entry "${entryPoint}")
+    endforeach()
 
     set(outputDir "${CMAKE_CURRENT_BINARY_DIR}/Shaders/Passes")
     set(outputFile "${outputDir}/${SHADER_OUTPUT_NAME}")
@@ -16,8 +23,7 @@ function(snowyark_add_slang_shader targetName)
             -profile spirv_1_4
             -emit-spirv-directly
             -fvk-use-entrypoint-name
-            -entry MainVertex
-            -entry MainFragment
+            ${entryArgs}
             -o "${outputFile}"
         DEPENDS ${SHADER_SOURCES} "${SNOWYARK_SLANGC}"
         COMMENT "Compiling Slang shader ${SHADER_OUTPUT_NAME}"
