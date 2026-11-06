@@ -14,7 +14,7 @@
 
 本文说明当前实现的模块职责, 调用流程与依赖边界, 供使用和扩展引擎时查阅. 当前实现是 Windows 单窗口渲染引擎和轻量编辑器入口. Vulkan 后端支持静态几何上传, `Uniform` 与采样纹理, 离屏颜色和深度附件, 显式资源依赖, 面剔除, straight-alpha 混合及深度比较. 示例从 OBJ 加载模型, 绘制到离屏目标后采样合成到 swapchain, 最后叠加 ImGui 面板.
 
-`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为. 编辑器示例显示三个共享 Viking room 资源的对象, 两侧对象由脚本旋转, 中间对象由简单面板控制. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 层级, 持久化, 多资产与材质系统, Inspector 和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
+`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. `Transform`, `MeshRenderer` 和 `ScriptComponent` 共享 `Component` 基类及实体归属接口; metadata 内嵌于各自实例, 组件复制处理 Info 外的数据, 复制构造重置身份而复制赋值保留目标身份. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为. 编辑器示例显示三个共享 Viking room 资源的对象, 两侧对象由脚本旋转, 中间对象由简单面板控制. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 层级, 持久化, 多资产与材质系统, Inspector 和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
 
 ## 模块与构建边界
 
@@ -34,11 +34,11 @@ Runtime 的职责划分:
 | `Core` | 日志与可执行文件路径 |
 | `Platform` | 窗口, 事件和原生窗口信息; Windows 实现使用 GLFW |
 | `Application` | 拥有唯一 `World` 和渲染子系统, 组织模拟, 帧推进和关闭 |
-| `World` | `World` 运行时调度与关闭, `System` 契约, `Scene` 实体与组件存储, `Entity` 属性接口与内部 `EntityInfo`, 结构修改提交 |
-| `Scripting` | `ScriptComponent` 行为契约, `ScriptContainer` 实例存储与 `ScriptSystem` 生命周期执行 |
+| `World` | `World` 运行时调度与关闭, `System` 契约, `Scene` 实体与组件存储, `Entity` 属性接口与内部 `EntityInfo`, `Component` 与内嵌 `ComponentInfo` 元数据, 结构修改提交 |
+| `Scripting` | `ScriptComponent` 行为契约与 `ScriptComponentInfo` 运行状态, `ScriptContainer` 实例存储与 `ScriptSystem` 生命周期执行 |
 | `Transform` | `Transform` 空间变换数据与 `TransformSystem` 派生矩阵更新 |
 | `GAL` | 后端无关的资源与命令接口, 不抛异常的 GPU 关闭等待; `GAL/Vulkan` 实现 Vulkan 资源和同步 |
-| `Rendering` | `MeshRenderer` 渲染标签, `RenderPipeline` 场景提取与模型/合成 pass, `RenderTransforms` Uniform 数据 |
+| `Rendering` | `MeshRenderer` 渲染组件, `RenderPipeline` 场景提取与模型/合成 pass, `RenderTransforms` Uniform 数据 |
 | `Shader`, `Texture`, `Mesh` | SPIR-V 加载, RGBA8 解码和 CPU 网格导入, 见 [资产约定](Assets.md) |
 
 `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/` 不编入 Runtime 核心库, 而与 `Editor/UI/` 一同编入 `SnowyArkEditorUI`. Shader 由 CMake 调用 vcpkg 提供的 `slangc` 构建; 当前没有独立离线编译器程序.

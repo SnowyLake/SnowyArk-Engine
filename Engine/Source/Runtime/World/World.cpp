@@ -44,7 +44,7 @@ void World::Update(const float deltaTime)
         m_Phase = Phase::Update;
         if (CanExecute())
         {
-            m_ScriptSystem.Initialize(*this);
+            m_ScriptSystem.Prepare(*this);
             UpdateSystems(SystemPhase::PreUpdate, deltaTime);
             m_ScriptSystem.Update(*this, deltaTime);
             UpdateSystems(SystemPhase::Update, deltaTime);

@@ -16,9 +16,12 @@ namespace SnowyArk
 {
 
 class Scene;
+struct Component;
+struct ComponentInfo;
+struct ScriptComponentInfo;
 class ScriptComponent;
 class ScriptContainer;
-class EntityInfo;
+struct EntityInfo;
 
 /// Non-owning handle. The Scene must outlive every use, including IsValid; pending destruction remains valid until cleanup.
 class Entity
@@ -53,7 +56,17 @@ public:
         {
             Log::Fatal("Entity already has the requested component.");
         }
-        return registry.emplace<T>(m_Handle, std::forward<Args>(args)...);
+        if constexpr (std::is_base_of_v<Component, T>)
+        {
+            static_assert(std::is_move_constructible_v<T> && std::is_move_assignable_v<T>, "Component-derived data must support move construction and assignment for EnTT storage.");
+            auto& component = registry.emplace<T>(m_Handle, std::forward<Args>(args)...);
+            BindComponent(component);
+            return component;
+        }
+        else
+        {
+            return registry.emplace<T>(m_Handle, std::forward<Args>(args)...);
+        }
     }
 
     /// Component references may expire on removal, sorting or storage rearrangement. Reacquire them after structural changes.
@@ -128,7 +141,7 @@ public:
     /// The first version has no hierarchy; this equals activeSelf for a live, non-pending entity.
     bool IsActiveInHierarchy() const;
     bool IsValid() const;
-    bool IsPendingDestroy() const;
+    bool IsDestroyRequested() const;
 
     entt::entity GetHandle() const
     {
@@ -145,6 +158,7 @@ public:
 private:
     entt::registry& GetRegistryForRead() const;
     entt::registry& GetRegistryForMutation() const;
+    void BindComponent(Component& component) const;
     void AddScriptInstance(std::unique_ptr<ScriptComponent> instance, std::type_index type);
     ScriptComponent* FindScript(std::type_index type) const;
     void RemoveScriptInstance(std::type_index type);
@@ -153,6 +167,7 @@ private:
     static void ValidatePublicComponent()
     {
         static_assert(!std::is_base_of_v<ScriptComponent, T>, "Use the script API for ScriptComponent.");
+        static_assert(!std::is_same_v<std::remove_cv_t<T>, ComponentInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptComponentInfo>, "Component metadata is internal.");
         static_assert(!std::is_same_v<std::remove_cv_t<T>, EntityInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptContainer>, "Scene owns internal components.");
     }
 };

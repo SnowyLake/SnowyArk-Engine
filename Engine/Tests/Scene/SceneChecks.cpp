@@ -18,6 +18,7 @@
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/Transform/Transform.h>
+#include <Runtime/World/Component.h>
 #include <Runtime/World/Scene.h>
 #include <Runtime/World/World.h>
 
@@ -52,9 +53,9 @@ private:
             ++m_Probe.releases;
         }
 
-        void Awake() override
+        void OnCreate() override
         {
-            Emit("Awake");
+            Emit("OnCreate");
         }
 
         void OnEnable() override
@@ -158,6 +159,87 @@ private:
     {
     };
 
+    struct ComponentWithDestructor : public Component
+    {
+        int value = 0;
+
+        ComponentWithDestructor() = default;
+        ComponentWithDestructor(const ComponentWithDestructor&) = default;
+        ComponentWithDestructor& operator=(const ComponentWithDestructor&) = default;
+        ComponentWithDestructor(ComponentWithDestructor&&) = default;
+        ComponentWithDestructor& operator=(ComponentWithDestructor&&) = default;
+        ~ComponentWithDestructor() = default;
+    };
+
+    class CopyScript : public ScriptComponent
+    {
+    public:
+        std::vector<std::string> values;
+        int createCount = 0;
+        int startCount = 0;
+        int updateCount = 0;
+
+        void OnCreate() override
+        {
+            ++createCount;
+        }
+        void Start() override
+        {
+            ++startCount;
+        }
+        void Update(float) override
+        {
+            ++updateCount;
+        }
+    };
+
+    struct MetadataProbe
+    {
+        Entity owner;
+        int releases = 0;
+        bool valid = true;
+    };
+
+    struct MetadataComponent : public Component
+    {
+    private:
+        MetadataProbe* m_Probe;
+
+    public:
+        explicit MetadataComponent(MetadataProbe& probe)
+            : m_Probe(&probe)
+        {
+        }
+        MetadataComponent(MetadataComponent&&) = default;
+        MetadataComponent& operator=(MetadataComponent&&) = default;
+        ~MetadataComponent()
+        {
+            if (GetEntity().GetScene() != nullptr)
+            {
+                m_Probe->valid &= GetEntity() == m_Probe->owner && GetEntity().IsValid();
+                ++m_Probe->releases;
+            }
+        }
+    };
+
+    class MetadataScript : public ScriptComponent
+    {
+    private:
+        MetadataProbe& m_Probe;
+
+    public:
+        explicit MetadataScript(MetadataProbe& probe)
+            : m_Probe(probe)
+        {
+            SetEnabled(false);
+        }
+        ~MetadataScript() override
+        {
+            m_Probe.valid &= GetEntity() == m_Probe.owner && GetEntity().IsValid() && !IsEnabled();
+            ++m_Probe.releases;
+        }
+    };
+
     class RotateSystem : public System
     {
     public:
@@ -192,6 +274,9 @@ public:
     {
         CheckWorldOwnership();
         CheckHandles();
+        CheckComponentOwnership();
+        CheckMetadataLifetime();
+        CheckComponentCopy();
         CheckLifecycle();
         CheckScriptMutations();
         CheckEnableTransitions();
@@ -302,13 +387,13 @@ private:
         TestRunner::Require(!entity.HasComponent<Selected>(), "Empty tags can be removed");
         scene.DestroyEntity(entity);
         scene.DestroyEntity(entity);
-        TestRunner::Require(entity.IsValid() && entity.IsPendingDestroy() && !entity.IsActiveInHierarchy(), "Pending entities remain readable but stop participating");
+        TestRunner::Require(entity.IsValid() && entity.IsDestroyRequested() && !entity.IsActiveInHierarchy(), "Pending entities remain readable but stop participating");
         TestRunner::Require(entity.GetName() == "Renamed", "Pending entity names remain readable until cleanup");
         TestRunner::RequireThrows([&] { entity.SetName("Rejected"); }, "Pending entities reject renaming");
         TestRunner::Require(entity.GetName() == "Renamed", "Rejected renaming preserves the name");
         TestRunner::RequireThrows([&] { entity.AddComponent<Transform>(); }, "Pending entities reject structural additions");
         sceneWorld.Update(0.0f);
-        TestRunner::Require(survivor.GetName() == "Survivor" && !survivor.IsActiveSelf() && !survivor.IsPendingDestroy(),
+        TestRunner::Require(survivor.GetName() == "Survivor" && !survivor.IsActiveSelf() && !survivor.IsDestroyRequested(),
                             "Cleanup preserves another entity's name and state when storage is rearranged");
         survivor.SetName("Inactive survivor");
         TestRunner::Require(!survivor.IsActiveSelf(), "Renaming preserves the entity's inactive state");
@@ -330,6 +415,179 @@ private:
         sceneWorld.Shutdown();
     }
 
+    static void CheckComponentOwnership()
+    {
+        static_assert(std::is_base_of_v<Component, Transform> && std::is_base_of_v<Component, MeshRenderer> && std::is_base_of_v<Component, ScriptComponent>);
+        static_assert(!std::is_polymorphic_v<Transform> && !std::is_polymorphic_v<MeshRenderer>);
+        static_assert(std::is_copy_constructible_v<Transform> && std::is_copy_assignable_v<Transform>);
+        static_assert(std::is_same_v<decltype(std::declval<Entity>().AddComponent<MeshRenderer>()), MeshRenderer&>);
+        Transform detached;
+        MeshRenderer detachedRenderer;
+        ScriptComponent detachedScript;
+        detachedScript.SetEnabled(false);
+        TestRunner::Require(!detached.GetEntity().IsValid() && !detachedRenderer.GetEntity().IsValid() && !detachedScript.GetEntity().IsValid() && !detachedScript.IsEnabled(),
+                            "Unattached components have an empty owner and scripts can set their initial enabled state");
+
+        std::vector<std::string> events;
+        Probe probe { events, "Owner" };
+        World world;
+        auto& scene = world.GetScene();
+        auto first = scene.CreateEntity("First");
+        auto second = scene.CreateEntity("Second");
+        auto third = scene.CreateEntity("Third");
+        first.AddComponent<Transform>().position.x = 1.0f;
+        second.AddComponent<Transform>().position.x = 2.0f;
+        third.AddComponent<Transform>().position.x = 3.0f;
+        first.AddComponent<MeshRenderer>();
+        third.AddComponent<MeshRenderer>();
+        second.AddComponent<MeshRenderer>();
+        auto& script = second.AddScript<ProbeScript<0>>(probe);
+        const Component& scriptBase = script;
+        const Component& transformBase = second.GetComponent<Transform>();
+        const Component& rendererBase = second.GetComponent<MeshRenderer>();
+        TestRunner::Require(scriptBase.GetEntity() == second && transformBase.GetEntity() == second && rendererBase.GetEntity() == second,
+                            "The common base exposes the same owner for data components and scripts");
+        TestRunner::Require(second.TryGetComponent<const MeshRenderer>()->GetEntity() == second && second.GetScript<ProbeScript<0>>() == &script,
+                            "Concrete component and script queries preserve their existing storage paths");
+        probe.action = [&](ScriptComponent& instance, std::string_view)
+        { TestRunner::Require(instance.GetEntity() == second && instance.GetEntity().GetComponent<Transform>().GetEntity() == second, "Script callbacks retain their owner through destruction"); };
+
+        first.RemoveComponent<Transform>();
+        TestRunner::Require(third.GetComponent<Transform>().GetEntity() == third && third.GetComponent<Transform>().position.x == 3.0f,
+                            "Removing a non-tail component preserves the moved survivor's owner and data");
+        detached.position.x = 1.0f;
+        first.AddComponent<Transform>(std::move(detached));
+        TestRunner::Require(first.GetComponent<Transform>().GetEntity() == first && first.GetComponent<Transform>().position.x == 1.0f,
+                            "Adding detached component data binds it to the destination entity");
+
+        first.AddComponent<ComponentWithDestructor>().value = 1;
+        second.AddComponent<ComponentWithDestructor>().value = 2;
+        first.RemoveComponent<ComponentWithDestructor>();
+        TestRunner::Require(second.GetComponent<ComponentWithDestructor>().GetEntity() == second && second.GetComponent<ComponentWithDestructor>().value == 2,
+                            "A component with a declared destructor moves its owner during non-tail deletion");
+        first.AddComponent<ComponentWithDestructor>().value = 1;
+        const auto beforeCustomSort = scene.GetRegistry().storage<ComponentWithDestructor>().data()[0];
+        scene.GetRegistry().sort<ComponentWithDestructor>([](const auto& lhs, const auto& rhs) { return lhs.value > rhs.value; });
+        TestRunner::Require(scene.GetRegistry().storage<ComponentWithDestructor>().data()[0] != beforeCustomSort && first.GetComponent<ComponentWithDestructor>().GetEntity() == first &&
+                                second.GetComponent<ComponentWithDestructor>().GetEntity() == second,
+                            "Explicit component moves preserve ownership during sorting");
+
+        const auto beforeTransformSort = scene.GetRegistry().storage<Transform>().data()[0];
+        scene.GetRegistry().sort<Transform>([](const Transform& lhs, const Transform& rhs) { return lhs.position.x > rhs.position.x; });
+        TestRunner::Require(scene.GetRegistry().storage<Transform>().data()[0] != beforeTransformSort && first.GetComponent<Transform>().GetEntity() == first &&
+                                second.GetComponent<Transform>().GetEntity() == second && third.GetComponent<Transform>().GetEntity() == third,
+                            "Transform sorting actually rearranges storage and preserves each owner");
+        auto group = scene.GetRegistry().group<Transform, MeshRenderer>();
+        for (const auto handle : group)
+        {
+            const auto entity = scene.GetEntity(handle);
+            TestRunner::Require(group.get<Transform>(handle).GetEntity() == entity && group.get<MeshRenderer>(handle).GetEntity() == entity,
+                                "Sorting and owning-group rearrangement keep each component with its owner");
+        }
+        world.Update(0.0f);
+        scene.DestroyEntity(second);
+        TestRunner::Require(script.GetEntity().IsDestroyRequested(), "Component owner handles expose pending entity destruction");
+        world.Update(0.0f);
+        TestRunner::Require(!second.IsValid() && first.GetComponent<Transform>().GetEntity() == first && third.GetComponent<MeshRenderer>().GetEntity() == third,
+                            "Entity cleanup preserves remaining component owners");
+        const auto owner = third.GetComponent<MeshRenderer>().GetEntity();
+        world.Shutdown();
+        TestRunner::Require(!owner.IsValid(), "Borrowed component owners become invalid after shutdown while the World remains alive");
+    }
+
+    static void CheckMetadataLifetime()
+    {
+        static_assert(sizeof(Component) == sizeof(ComponentInfo));
+        MetadataProbe firstProbe;
+        MetadataProbe secondProbe;
+        MetadataProbe scriptProbe;
+        World world;
+        auto& scene = world.GetScene();
+        auto first = scene.CreateEntity();
+        auto second = scene.CreateEntity();
+        firstProbe.owner = first;
+        secondProbe.owner = second;
+        scriptProbe.owner = second;
+        first.AddComponent<MetadataComponent>(firstProbe);
+        second.AddComponent<MetadataComponent>(secondProbe);
+        auto& script = second.AddScript<MetadataScript>(scriptProbe);
+        TestRunner::Require(!script.IsEnabled(), "Attachment preserves the enabled state configured in the script constructor");
+        for (int index = 0; index < 256; ++index)
+        {
+            scene.CreateEntity().AddComponent<Transform>();
+        }
+        TestRunner::Require(script.GetEntity() == second && second.GetComponent<MetadataComponent>().GetEntity() == second, "Adding other components preserves data and script metadata");
+        first.RemoveComponent<MetadataComponent>();
+        TestRunner::Require(firstProbe.valid && firstProbe.releases == 1 && second.GetComponent<MetadataComponent>().GetEntity() == second,
+                            "Non-tail deletion keeps metadata alive through the removed component's destructor");
+        scene.GetRegistry().remove<MetadataComponent>(second.GetHandle());
+        TestRunner::Require(secondProbe.valid && secondProbe.releases == 1, "Registry removal keeps inline metadata alive through the component destructor");
+        second.AddComponent<MetadataComponent>(secondProbe);
+        world.Update(0.0f);
+        second.RemoveScript<MetadataScript>();
+        world.Update(0.0f);
+        TestRunner::Require(scriptProbe.valid && scriptProbe.releases == 1, "Script metadata remains available through the derived destructor");
+        second.AddScript<MetadataScript>(scriptProbe);
+        world.Shutdown();
+        TestRunner::Require(secondProbe.valid && secondProbe.releases == 2 && scriptProbe.valid && scriptProbe.releases == 2,
+                            "Shutdown preserves metadata through all component and script destructors");
+    }
+
+    static void CheckComponentCopy()
+    {
+        World world;
+        auto& scene = world.GetScene();
+        auto first = scene.CreateEntity();
+        auto second = scene.CreateEntity();
+        auto third = scene.CreateEntity();
+        auto& source = first.AddComponent<Transform>();
+        source.position = { 1.0f, 2.0f, 3.0f };
+        world.Update(0.0f);
+        const auto snapshot = source;
+        TestRunner::Require(!snapshot.GetEntity().IsValid() && snapshot.position == source.position && snapshot.localToWorld == source.localToWorld && snapshot.dirty == source.dirty,
+                            "Copy construction copies all non-metadata fields into a detached component");
+        auto& target = second.AddComponent<Transform>();
+        target = source;
+        TestRunner::Require(target.GetEntity() == second && source.GetEntity() == first && target.position == source.position && target.localToWorld == source.localToWorld,
+                            "Copy assignment retains destination ownership while copying values and caches");
+        Transform detached;
+        detached = source;
+        TestRunner::Require(!detached.GetEntity().IsValid(), "Copy assignment preserves an unbound target's empty metadata");
+        third.AddComponent<Transform>(snapshot);
+        TestRunner::Require(third.GetComponent<Transform>().GetEntity() == third, "Attaching a copied component establishes a new owner");
+
+        auto& sourceScript = first.AddScript<CopyScript>();
+        sourceScript.values = { "Original" };
+        auto& targetScript = second.AddScript<CopyScript>();
+        world.Update(0.0f);
+        targetScript.SetEnabled(false);
+        world.Update(0.0f);
+        sourceScript.SetEnabled(false);
+        const auto scriptSnapshot = sourceScript;
+        sourceScript.SetEnabled(true);
+        TestRunner::Require(!scriptSnapshot.GetEntity().IsValid() && scriptSnapshot.IsEnabled() && scriptSnapshot.values == sourceScript.values,
+                            "Script copies retain business data and start with unbound default runtime metadata");
+        sourceScript.values.front() = "Changed";
+        TestRunner::Require(scriptSnapshot.values.front() == "Original", "Value containers use their normal independent copy semantics");
+        targetScript = sourceScript;
+        const auto updates = targetScript.updateCount;
+        TestRunner::Require(targetScript.GetEntity() == second && !targetScript.IsEnabled() && targetScript.values == sourceScript.values,
+                            "Script assignment preserves the destination owner and disabled state");
+        world.Update(0.0f);
+        TestRunner::Require(targetScript.updateCount == updates, "Assigning business data does not re-enable a script");
+        targetScript.SetEnabled(true);
+        world.Update(0.0f);
+        TestRunner::Require(targetScript.createCount == 1 && targetScript.startCount == 1, "Assigning script data preserves completed lifecycle stages");
+        auto& clonedScript = third.AddScript<CopyScript>(scriptSnapshot);
+        world.Update(0.0f);
+        TestRunner::Require(clonedScript.GetEntity() == third && clonedScript.createCount == 2 && clonedScript.startCount == 2,
+                            "A newly attached copy receives its own owner and initialization lifecycle");
+        second.RemoveScript<CopyScript>();
+        targetScript = sourceScript;
+        TestRunner::Require(second.GetScript<CopyScript>() == nullptr, "Copy assignment cannot clear pending script destruction");
+        world.Update(0.0f);
+    }
+
     static void CheckLifecycle()
     {
         std::vector<std::string> events;
@@ -339,13 +597,12 @@ private:
         auto& scene = sceneWorld.GetScene();
         auto entity = scene.CreateEntity();
         auto& script = entity.AddScript<ProbeScript<0>>(a);
-        const auto id = script.GetId();
-        TestRunner::Require(events.empty() && &script == entity.GetScript<ProbeScript<0>>() && id != 0, "AddScript publishes an instance without running lifecycle callbacks");
+        TestRunner::Require(events.empty() && &script == entity.GetScript<ProbeScript<0>>(), "AddScript publishes an instance without running lifecycle callbacks");
         TestRunner::Require(entity.GetScript<ScriptComponent>() == nullptr, "Script lookup uses exact concrete types");
         TestRunner::RequireThrows([&] { entity.AddScript<ProbeScript<0>>(a); }, "Duplicate concrete script types are rejected");
         const int rejectedReleases = a.releases;
         sceneWorld.Update(0.1f);
-        Expect(events, { "A.Awake", "A.Enable", "A.Start", "A.Update", "A.Late" }, "First lifecycle order is Awake, Enable, Start, Update, Late");
+        Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "A.Update", "A.Late" }, "First lifecycle order is OnCreate, Enable, Start, Update, Late");
         events.clear();
         sceneWorld.Update(0.1f);
         Expect(events, { "A.Update", "A.Late" }, "Initialization does not repeat");
@@ -368,7 +625,7 @@ private:
         entity.SetActive(false);
         entity.AddScript<ProbeScript<1>>(b);
         sceneWorld.Update(0.1f);
-        Expect(events, { "B.Awake", "A.Disable" }, "Inactive scripts Awake but do not Enable or Start");
+        Expect(events, { "B.OnCreate", "A.Disable" }, "Inactive scripts receive OnCreate but not OnEnable or Start");
         events.clear();
         entity.SetActive(true);
         sceneWorld.Update(0.1f);
@@ -381,11 +638,11 @@ private:
         Expect(events, { "B.Update", "B.Late", "A.Disable", "A.Destroy" }, "Removal disables and destroys after the frame");
         TestRunner::Require(a.releases == rejectedReleases + 2, "Removed script and rejected replacement are released");
         auto& replacement = entity.AddScript<ProbeScript<0>>(a);
-        TestRunner::Require(replacement.GetId() > id, "Script IDs are not reused after removal");
+        TestRunner::Require(entity.GetScript<ProbeScript<0>>() == &replacement && replacement.GetEntity() == entity, "A removed script type can be attached again after cleanup");
         events.clear();
         scene.DestroyEntity(entity);
         sceneWorld.Update(0.1f);
-        Expect(events, { "B.Disable", "B.Destroy", "A.Destroy" }, "Destroy-before-Awake skips initialization but still delivers OnDestroy");
+        Expect(events, { "B.Disable", "B.Destroy", "A.Destroy" }, "Destroy-before-OnCreate skips initialization but still delivers OnDestroy");
         TestRunner::Require(!entity.IsValid(), "Entity storage is removed after script destruction");
     }
 
@@ -409,7 +666,7 @@ private:
         bool added = false;
         a.action = [&](ScriptComponent& script, const std::string_view event)
         {
-            if (event == "Awake")
+            if (event == "OnCreate")
             {
                 script.GetEntity().AddScript<ProbeScript<1>>(b);
                 AddMany(script.GetEntity(), many, std::make_index_sequence<20> {});
@@ -426,16 +683,16 @@ private:
         };
         auto* original = &entity.AddScript<ProbeScript<0>>(a);
         sceneWorld.Update(0.1f);
-        Expect(events, { "A.Awake", "A.Enable", "A.Start", "A.Update", "A.Late" }, "Awake, Start and Update additions do not join the current snapshot");
+        Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "A.Update", "A.Late" }, "OnCreate, Start and Update additions do not join the current snapshot");
         TestRunner::Require(original == entity.GetScript<ProbeScript<0>>(), "Script instance address survives repeated container growth");
         events.clear();
         sceneWorld.Update(0.1f);
-        TestRunner::Require(Count(events, "B.Awake") == 1 && Count(events, "C.Awake") == 1 && Count(events, "D.Awake") == 1 && Count(events, "M.Awake") == 20,
+        TestRunner::Require(Count(events, "B.OnCreate") == 1 && Count(events, "C.OnCreate") == 1 && Count(events, "D.OnCreate") == 1 && Count(events, "M.OnCreate") == 20,
                             "New scripts initialize exactly once in the next snapshot");
         TestRunner::Require(Count(events, "A.Update") == 1 && Count(events, "M.Update") == 20, "Growing containers do not duplicate or skip existing script updates");
-        const auto lastAwake = std::ranges::find(events, "D.Awake");
+        const auto lastOnCreate = std::ranges::find(events, "D.OnCreate");
         const auto firstStart = std::ranges::find(events, "B.Start");
-        TestRunner::Require(lastAwake < firstStart, "All new Awakes finish before any new Start");
+        TestRunner::Require(lastOnCreate < firstStart, "All new OnCreate callbacks finish before any new Start");
         events.clear();
         a.action = [&](ScriptComponent& script, const std::string_view event)
         {
@@ -530,7 +787,7 @@ private:
             }
         };
         snapshotSceneWorld.Update(0.0f);
-        Expect(events, { "A.Awake", "B.Awake", "A.Enable", "B.Enable", "A.Start", "A.Update", "A.Late" }, "Enable targets are captured before notification callbacks mutate requested state");
+        Expect(events, { "A.OnCreate", "B.OnCreate", "A.Enable", "B.Enable", "A.Start", "A.Update", "A.Late" }, "Enable targets are captured before notification callbacks mutate requested state");
         events.clear();
         snapshotSceneWorld.Update(0.0f);
         Expect(events, { "B.Disable", "A.Update", "A.Late" }, "Notification-induced state change is reconciled in the next finite batch");
@@ -576,7 +833,7 @@ private:
         TestRunner::Require(!spawned.IsValid() && entity.HasComponent<Transform>(), "Queued changes do not partially publish during Update");
         events.clear();
         sceneWorld.Update(0.1f);
-        TestRunner::Require(spawned.IsValid() && !entity.HasComponent<Transform>() && Count(events, "B.Awake") == 1, "Next commit publishes the new entity before lifecycle initialization");
+        TestRunner::Require(spawned.IsValid() && !entity.HasComponent<Transform>() && Count(events, "B.OnCreate") == 1, "Next commit publishes the new entity before lifecycle initialization");
         TestRunner::Require(nestedChanges == 0, "Commands queued during commit do not recursively drain");
         sceneWorld.Update(0.1f);
         TestRunner::Require(nestedChanges == 1, "Nested structural request runs in the next batch");
@@ -591,7 +848,7 @@ private:
         };
         entity.RemoveScript<ProbeScript<0>>();
         sceneWorld.Update(0.1f);
-        TestRunner::Require(spawned.IsValid() && spawned.IsPendingDestroy() && b.releases == 0, "Deletion requested by cleanup waits for another finite cleanup batch");
+        TestRunner::Require(spawned.IsValid() && spawned.IsDestroyRequested() && b.releases == 0, "Deletion requested by cleanup waits for another finite cleanup batch");
         events.clear();
         sceneWorld.Update(0.1f);
         Expect(events, { "B.Disable", "B.Destroy" }, "Pending entity cannot update before the next cleanup");
@@ -677,7 +934,7 @@ private:
         };
         events.clear();
         sceneWorld.Update(0.1f);
-        Expect(events, { "A.Awake", "A.Enable", "A.Start", "Pre.Update", "A.Update", "Update.Update", "A.Late", "Late.Update" }, "Fixed phases interleave scripts and user systems explicitly");
+        Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "Pre.Update", "A.Update", "Update.Update", "A.Late", "Late.Update" }, "Fixed phases interleave scripts and user systems explicitly");
         TestRunner::Require(entity.GetComponent<Transform>().localToWorld[3][0] == 3.0f, "Derived transforms are ready after all LateUpdate phases");
         events.clear();
         sceneWorld.Shutdown();
@@ -751,7 +1008,7 @@ private:
 
     static void CheckFaultsAndShutdown()
     {
-        for (const auto failure : { "Awake", "Enable", "Start", "Update", "Late", "Disable" })
+        for (const auto failure : { "OnCreate", "Enable", "Start", "Update", "Late", "Disable" })
         {
             std::vector<std::string> events;
             Probe probe { events, "A" };

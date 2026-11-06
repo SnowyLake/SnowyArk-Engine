@@ -6,17 +6,22 @@
 namespace SnowyArk
 {
 
+bool ScriptComponent::IsEnabled() const
+{
+    return m_ScriptInfo.enabled;
+}
+
 void ScriptComponent::SetEnabled(const bool enabled)
 {
-    if (m_Entity.GetScene() != nullptr)
+    if (const auto entity = GetEntity(); entity.GetScene() != nullptr)
     {
-        m_Entity.GetScene()->RequireMutable();
-        if (m_PendingDestroy || m_Entity.IsPendingDestroy())
+        entity.GetScene()->RequireMutable();
+        if (m_ScriptInfo.destroyRequested || entity.IsDestroyRequested())
         {
             Log::Fatal("Cannot enable or disable a script pending destruction.");
         }
     }
-    m_Enabled = enabled;
+    m_ScriptInfo.enabled = enabled;
 }
 
 }

@@ -7,7 +7,7 @@ namespace SnowyArk
 {
 
 /// Scene-owned entity properties; accessed through Entity's property API.
-class EntityInfo
+struct EntityInfo
 {
     friend class Entity;
     friend class Scene;
@@ -19,7 +19,7 @@ private:
     std::string m_Tag;
     uint32_t m_LayerMask = 1u;
     bool m_ActiveSelf = true;
-    bool m_PendingDestroy = false;
+    bool m_DestroyRequested = false;
 };
 
 }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -28,7 +27,6 @@ private:
     World& m_World;
     entt::registry m_Registry;
     std::vector<std::function<void(Scene&)>> m_QueuedChanges;
-    std::uint64_t m_NextScriptId = 1;
 
 public:
     Scene(const Scene&) = delete;
@@ -57,6 +55,7 @@ public:
     const World& GetWorld() const;
 
     /// Advanced access: queries and data writes are allowed. Never mutate Scene-owned components or destroy entities through this registry.
+    /// Add Component-derived data through Entity::AddComponent; raw emplace/replace bypasses owner binding. Edit attached fields without manually moving or swapping instances.
     /// Structural operations must obey the World's idle/commit boundary; views and references must not cross that boundary.
     entt::registry& GetRegistry()
     {
@@ -80,7 +79,7 @@ private:
     void RequireStructuralPhase() const;
     void SetName(Entity entity, std::string_view name);
     void SetActive(Entity entity, bool active);
-    bool IsPendingDestroy(Entity entity) const;
+    bool IsDestroyRequested(Entity entity) const;
     void AddScript(Entity entity, std::unique_ptr<ScriptComponent> instance, std::type_index type);
     ScriptComponent* FindScript(Entity entity, std::type_index type) const;
     void RemoveScript(Entity entity, std::type_index type);

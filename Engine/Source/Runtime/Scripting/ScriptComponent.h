@@ -1,36 +1,49 @@
 #pragma once
 
-#include <cstdint>
-
-#include <Runtime/World/Entity.h>
+#include <Runtime/World/Component.h>
 
 namespace SnowyArk
 {
 
-using ScriptId = std::uint64_t;
+struct ScriptComponentInfo
+{
+    bool enabled = true;
+    bool destroyRequested = false;
 
-class ScriptComponent
+    // Set before invoking callbacks; true does not imply successful completion.
+    bool onCreateCalled = false;
+    // Reset before OnDisable; tracks the current enable cycle.
+    bool onEnableCalled = false;
+    bool startCalled = false;
+    bool onDestroyCalled = false;
+
+    ScriptComponentInfo() = default;
+    // A copied script starts fresh; assigning business fields preserves the target lifecycle.
+    ScriptComponentInfo(const ScriptComponentInfo&)
+    {
+    }
+    ScriptComponentInfo& operator=(const ScriptComponentInfo&)
+    {
+        return *this;
+    }
+};
+
+class ScriptComponent : public Component
 {
     friend class Scene;
     friend class ScriptSystem;
 
 private:
-    Entity m_Entity;
-    ScriptId m_Id = 0;
-    bool m_Enabled = true;
-    bool m_AwakeAttempted = false;
-    bool m_EnableNotified = false;
-    bool m_Started = false;
-    bool m_PendingDestroy = false;
-    bool m_DestroyAttempted = false;
+    ScriptComponentInfo m_ScriptInfo;
 
 public:
     ScriptComponent() = default;
-    ScriptComponent(const ScriptComponent&) = delete;
-    ScriptComponent& operator=(const ScriptComponent&) = delete;
+    ScriptComponent(const ScriptComponent&) = default;
+    ScriptComponent& operator=(const ScriptComponent&) = default;
     virtual ~ScriptComponent() = default;
 
-    virtual void Awake()
+    /// Called once at a frame boundary after attachment, even if disabled or inactive; skipped when destruction or shutdown prevents initialization.
+    virtual void OnCreate()
     {
     }
 
@@ -58,23 +71,10 @@ public:
     {
     }
 
-    bool IsEnabled() const
-    {
-        return m_Enabled;
-    }
+    bool IsEnabled() const;
 
     /// Changes the requested state. Notifications are reconciled once per frame; disabling suppresses subsequent updates immediately.
     void SetEnabled(bool enabled);
-
-    Entity GetEntity() const
-    {
-        return m_Entity;
-    }
-
-    ScriptId GetId() const
-    {
-        return m_Id;
-    }
 };
 
 }

@@ -48,7 +48,7 @@ void Scene::DestroyEntity(const Entity entity)
 {
     RequireMutable();
     RequireEntity(entity);
-    m_Registry.get<EntityInfo>(entity.GetHandle()).m_PendingDestroy = true;
+    m_Registry.get<EntityInfo>(entity.GetHandle()).m_DestroyRequested = true;
 }
 
 bool Scene::IsValid(const Entity entity) const
@@ -63,7 +63,7 @@ bool Scene::IsActive(const entt::entity handle) const
         return false;
     }
     const auto& info = m_Registry.get<EntityInfo>(handle);
-    return info.m_ActiveSelf && !info.m_PendingDestroy;
+    return info.m_ActiveSelf && !info.m_DestroyRequested;
 }
 
 World& Scene::GetWorld()
@@ -123,7 +123,7 @@ void Scene::RequireStructuralChange(const Entity entity) const
 {
     RequireEntity(entity);
     RequireStructuralPhase();
-    if (IsPendingDestroy(entity))
+    if (IsDestroyRequested(entity))
     {
         Log::Fatal("Cannot modify the structure of an entity pending destruction.");
     }
@@ -138,7 +138,7 @@ void Scene::SetName(const Entity entity, const std::string_view name)
 {
     RequireMutable();
     RequireEntity(entity);
-    if (IsPendingDestroy(entity))
+    if (IsDestroyRequested(entity))
     {
         Log::Fatal("Cannot rename an entity pending destruction.");
     }
@@ -149,23 +149,23 @@ void Scene::SetActive(const Entity entity, const bool active)
 {
     RequireMutable();
     RequireEntity(entity);
-    if (IsPendingDestroy(entity))
+    if (IsDestroyRequested(entity))
     {
         Log::Fatal("Cannot activate an entity pending destruction.");
     }
     m_Registry.get<EntityInfo>(entity.GetHandle()).m_ActiveSelf = active;
 }
 
-bool Scene::IsPendingDestroy(const Entity entity) const
+bool Scene::IsDestroyRequested(const Entity entity) const
 {
-    return m_Registry.get<EntityInfo>(entity.GetHandle()).m_PendingDestroy;
+    return m_Registry.get<EntityInfo>(entity.GetHandle()).m_DestroyRequested;
 }
 
 void Scene::AddScript(const Entity entity, std::unique_ptr<ScriptComponent> instance, const std::type_index type)
 {
     RequireMutable();
     RequireEntity(entity);
-    if (m_World.m_Phase == World::Phase::Cleanup || IsPendingDestroy(entity))
+    if (m_World.m_Phase == World::Phase::Cleanup || IsDestroyRequested(entity))
     {
         Log::Fatal("Cannot add scripts during cleanup or to an entity pending destruction.");
     }
@@ -177,21 +177,20 @@ void Scene::AddScript(const Entity entity, std::unique_ptr<ScriptComponent> inst
             Log::Fatal("Entity already has this exact script type, possibly pending destruction.");
         }
     }
-    instance->m_Entity = entity;
-    instance->m_Id = m_NextScriptId++;
+    instance->m_Info.entity = entity;
     scripts.push_back({ type, std::move(instance) });
 }
 
 ScriptComponent* Scene::FindScript(const Entity entity, const std::type_index type) const
 {
-    if (IsPendingDestroy(entity))
+    if (IsDestroyRequested(entity))
     {
         return nullptr;
     }
     const auto& scripts = m_Registry.get<ScriptContainer>(entity.GetHandle()).m_Scripts;
     for (const auto& entry : scripts)
     {
-        if (entry.type == type && !entry.instance->m_PendingDestroy)
+        if (entry.type == type && !entry.instance->m_ScriptInfo.destroyRequested)
         {
             return entry.instance.get();
         }
@@ -205,7 +204,7 @@ void Scene::RemoveScript(const Entity entity, const std::type_index type)
     RequireEntity(entity);
     if (auto* script = FindScript(entity, type))
     {
-        script->m_PendingDestroy = true;
+        script->m_ScriptInfo.destroyRequested = true;
     }
 }
 

@@ -26,7 +26,7 @@ private:
     std::vector<ScriptComponent*> m_DestroyScripts;
     std::vector<entt::entity> m_DestroyEntities;
 
-    void Initialize(World& world);
+    void Prepare(World& world);
     void Update(World& world, float deltaTime);
     void LateUpdate(World& world, float deltaTime);
     void Cleanup(World& world);
@@ -34,7 +34,7 @@ private:
 
     static bool CanRun(const World& world, const ScriptComponent& script);
     static bool WantsActive(const World& world, const ScriptComponent& script);
-    static void Destroy(ScriptComponent& script) noexcept;
+    static void InvokeDestroyCallbacks(ScriptComponent& script) noexcept;
 };
 
 }

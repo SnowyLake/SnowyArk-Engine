@@ -12,7 +12,7 @@
 namespace SnowyArk
 {
 
-void ScriptSystem::Initialize(World& world)
+void ScriptSystem::Prepare(World& world)
 {
     auto& scene = world.GetScene();
     m_FrameScripts.clear();
@@ -21,7 +21,7 @@ void ScriptSystem::Initialize(World& world)
         const auto& scripts = scene.m_Registry.get<ScriptContainer>(handle).m_Scripts;
         for (const auto& entry : scripts)
         {
-            m_FrameScripts.push_back({ entry.instance.get() });
+            m_FrameScripts.push_back({ .instance = entry.instance.get() });
         }
     }
 
@@ -29,10 +29,11 @@ void ScriptSystem::Initialize(World& world)
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
-        if (world.CanExecute() && !script.m_AwakeAttempted && !script.m_PendingDestroy && !script.m_Entity.IsPendingDestroy())
+        auto& info = script.m_ScriptInfo;
+        if (world.CanExecute() && !info.onCreateCalled && !info.destroyRequested && !script.GetEntity().IsDestroyRequested())
         {
-            script.m_AwakeAttempted = true;
-            script.Awake();
+            info.onCreateCalled = true;
+            script.OnCreate();
         }
     }
     for (auto& item : m_FrameScripts)
@@ -42,13 +43,14 @@ void ScriptSystem::Initialize(World& world)
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
-        if (!world.CanExecute() || !script.m_AwakeAttempted || script.m_PendingDestroy || script.m_Entity.IsPendingDestroy())
+        auto& info = script.m_ScriptInfo;
+        if (!world.CanExecute() || !info.onCreateCalled || info.destroyRequested || script.GetEntity().IsDestroyRequested())
         {
             continue;
         }
-        if (script.m_EnableNotified != item.targetActive)
+        if (info.onEnableCalled != item.targetActive)
         {
-            script.m_EnableNotified = item.targetActive;
+            info.onEnableCalled = item.targetActive;
             if (item.targetActive)
             {
                 script.OnEnable();
@@ -62,9 +64,10 @@ void ScriptSystem::Initialize(World& world)
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
-        if (!script.m_Started && CanRun(world, script))
+        auto& info = script.m_ScriptInfo;
+        if (!info.startCalled && CanRun(world, script))
         {
-            script.m_Started = true;
+            info.startCalled = true;
             script.Start();
         }
     }
@@ -75,7 +78,7 @@ void ScriptSystem::Update(World& world, const float deltaTime)
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
-        if (script.m_Started && CanRun(world, script))
+        if (script.m_ScriptInfo.startCalled && CanRun(world, script))
         {
             script.Update(deltaTime);
         }
@@ -87,7 +90,7 @@ void ScriptSystem::LateUpdate(World& world, const float deltaTime)
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
-        if (script.m_Started && CanRun(world, script))
+        if (script.m_ScriptInfo.startCalled && CanRun(world, script))
         {
             script.LateUpdate(deltaTime);
         }
@@ -101,7 +104,7 @@ void ScriptSystem::Cleanup(World& world)
     m_DestroyEntities.clear();
     for (const auto handle : scene.m_Registry.view<EntityInfo, ScriptContainer>())
     {
-        const bool destroyEntity = scene.m_Registry.get<EntityInfo>(handle).m_PendingDestroy;
+        const bool destroyEntity = scene.m_Registry.get<EntityInfo>(handle).m_DestroyRequested;
         if (destroyEntity)
         {
             m_DestroyEntities.push_back(handle);
@@ -110,23 +113,24 @@ void ScriptSystem::Cleanup(World& world)
         for (const auto& entry : scripts)
         {
             auto& script = *entry.instance;
-            if (destroyEntity || script.m_PendingDestroy)
+            auto& info = script.m_ScriptInfo;
+            if (destroyEntity || info.destroyRequested)
             {
-                script.m_PendingDestroy = true;
+                info.destroyRequested = true;
                 m_DestroyScripts.push_back(&script);
             }
         }
     }
     for (auto* script : m_DestroyScripts)
     {
-        Destroy(*script);
+        InvokeDestroyCallbacks(*script);
     }
     if (!m_DestroyScripts.empty())
     {
         for (const auto handle : scene.m_Registry.view<ScriptContainer>())
         {
             auto& scripts = scene.m_Registry.get<ScriptContainer>(handle).m_Scripts;
-            std::erase_if(scripts, [](const auto& entry) { return entry.instance->m_DestroyAttempted; });
+            std::erase_if(scripts, [](const auto& entry) { return entry.instance->m_ScriptInfo.onDestroyCalled; });
         }
     }
     for (const auto handle : m_DestroyEntities)
@@ -150,14 +154,14 @@ void ScriptSystem::Shutdown(World& world) noexcept
     {
         for (const auto& entry : scene.m_Registry.get<ScriptContainer>(handle).m_Scripts)
         {
-            entry.instance->m_PendingDestroy = true;
+            entry.instance->m_ScriptInfo.destroyRequested = true;
         }
     }
     for (const auto handle : containers)
     {
         for (const auto& entry : scene.m_Registry.get<ScriptContainer>(handle).m_Scripts)
         {
-            Destroy(*entry.instance);
+            InvokeDestroyCallbacks(*entry.instance);
         }
     }
     for (const auto handle : containers)
@@ -168,24 +172,27 @@ void ScriptSystem::Shutdown(World& world) noexcept
 
 bool ScriptSystem::CanRun(const World& world, const ScriptComponent& script)
 {
-    return world.CanExecute() && script.m_AwakeAttempted && script.m_EnableNotified && WantsActive(world, script);
+    // OnEnable is only dispatched after OnCreate has been called.
+    return world.CanExecute() && script.m_ScriptInfo.onEnableCalled && WantsActive(world, script);
 }
 
 bool ScriptSystem::WantsActive(const World& world, const ScriptComponent& script)
 {
-    return !script.m_PendingDestroy && script.m_Enabled && world.GetScene().IsActive(script.m_Entity.GetHandle());
+    const auto& info = script.m_ScriptInfo;
+    return !info.destroyRequested && info.enabled && world.GetScene().IsActive(script.GetEntity().GetHandle());
 }
 
-void ScriptSystem::Destroy(ScriptComponent& script) noexcept
+void ScriptSystem::InvokeDestroyCallbacks(ScriptComponent& script) noexcept
 {
-    if (script.m_EnableNotified)
+    auto& info = script.m_ScriptInfo;
+    if (info.onEnableCalled)
     {
-        script.m_EnableNotified = false;
+        info.onEnableCalled = false;
         World::InvokeCleanup("OnDisable", [&] { script.OnDisable(); });
     }
-    if (!script.m_DestroyAttempted)
+    if (!info.onDestroyCalled)
     {
-        script.m_DestroyAttempted = true;
+        info.onDestroyCalled = true;
         World::InvokeCleanup("OnDestroy", [&] { script.OnDestroy(); });
     }
 }

@@ -27,6 +27,7 @@
 - GAL 抽象基类使用 `GAL` 前缀, 后端实现使用对应 API 前缀, 如 `GALDevice` / `VulkanDevice`; 文件名与主类型一致. 描述结构和枚举按用途命名.
 - 引擎类型及必要的非成员函数放在唯一命名空间 `SnowyArk` 中, 不再按 Runtime / Editor 拆嵌套命名空间. 项目自有 C++ 代码禁止使用匿名命名空间; 类专属辅助类型和常量归入类的私有成员, 函数归属遵循下节.
 - 项目头文件统一使用 `#pragma once`.
+- 新增或修改类型时, 数据型组件和保存数据的 Info 使用 `struct`, 带生命周期行为的 `ScriptComponent` 及其派生脚本使用 `class`. 此约定表达类型职责, 不要求 `struct` 的所有成员公开, 也不表示类型可平凡复制; 组件持有的 Info 成员保持 private, Info 的公开字段使用 camelCase.
 - 项目 include 使用以 `Engine/Source/` 为根的 `<Runtime/...>`, `<Editor/...>` 或 `<Tools/...>` 路径, 不使用父目录相对路径; 详见 [依赖规则](Engine/Docs/Architecture.md#依赖规则).
 - 每批自有 C++ 修改完成后, 对本次新增或修改的文件运行 clang-format, 使用仓库根目录 `.clang-format`, 并检查格式化差异. 不格式化第三方代码, 生成文件或无关文件. 工具版本, 命令和已知限制见 [C++ 格式化](Engine/Docs/Building.md#c-格式化).
 

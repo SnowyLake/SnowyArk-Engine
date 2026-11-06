@@ -7,6 +7,7 @@
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/Scripting/ScriptComponent.h>
+#include <Runtime/World/Component.h>
 #include <Runtime/World/EntityInfo.h>
 #include <Runtime/World/Scene.h>
 
@@ -50,9 +51,9 @@ bool Entity::IsValid() const
     return m_Scene != nullptr && m_Scene->IsValid(*this);
 }
 
-bool Entity::IsPendingDestroy() const
+bool Entity::IsDestroyRequested() const
 {
-    return IsValid() && m_Scene->IsPendingDestroy(*this);
+    return IsValid() && m_Scene->IsDestroyRequested(*this);
 }
 
 entt::registry& Entity::GetRegistryForRead() const
@@ -71,6 +72,11 @@ entt::registry& Entity::GetRegistryForMutation() const
     auto& registry = GetRegistryForRead();
     m_Scene->RequireStructuralChange(*this);
     return registry;
+}
+
+void Entity::BindComponent(Component& component) const
+{
+    component.m_Info.entity = *this;
 }
 
 void Entity::AddScriptInstance(std::unique_ptr<ScriptComponent> instance, const std::type_index type)

@@ -46,7 +46,7 @@ void TestRunner::RunSceneRenderChecks()
     const auto secondMatrix = second.GetComponent<Transform>().localToWorld;
     Require(models.size() == 2 && std::ranges::find(models, firstMatrix) != models.end() && std::ranges::find(models, secondMatrix) != models.end(),
             "Extraction includes only active complete models and preserves each complete TRS matrix");
-    Require(pending.IsValid() && pending.IsPendingDestroy(), "Extraction filters pending entities before physical cleanup");
+    Require(pending.IsValid() && pending.IsDestroyRequested(), "Extraction filters pending entities before physical cleanup");
 
     first.GetComponent<Transform>().position.x = 5.0f;
     first.GetComponent<Transform>().dirty = true;

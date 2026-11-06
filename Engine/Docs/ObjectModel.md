@@ -17,13 +17,16 @@
 
 本文面向编写场景, 脚本和系统的开发者. 对象核心位于 [Runtime/World](../Source/Runtime/World/), 脚本机制位于 [Runtime/Scripting](../Source/Runtime/Scripting/), 空间变换位于 [Runtime/Transform](../Source/Runtime/Transform/). 实体和数据组件使用 EnTT 保存, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统和 `ScriptSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 这三部分只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
 
-当前实现支持单线程 World 更新, 实体名称属性, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. 公共组件包括 `Transform` 和 `MeshRenderer` 标签. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示, 尚未实现场景文件, Inspector 或网格/材质资产引用. 整体状态见 [当前范围](Architecture.md#当前范围).
+当前实现支持单线程 World 更新, 实体名称属性, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. `Transform`, `MeshRenderer` 和 `ScriptComponent` 继承公共基类 `Component`, 通过 `GetEntity()` 取得所属实体. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示, 尚未实现场景文件, Inspector 或网格/材质资产引用. 整体状态见 [当前范围](Architecture.md#当前范围).
 
 | 类型 | 职责 |
 | --- | --- |
 | [World](../Source/Runtime/World/World.h) | 拥有唯一 Scene, ScriptSystem 和用户系统列表; 管理注册, 帧阶段, 故障与关闭 |
 | [Scene](../Source/Runtime/World/Scene.h) | 拥有 registry, 实体和待提交操作; 结构修改检查委托所属 World |
 | [Entity](../Source/Runtime/World/Entity.h) | 保存 `entt::entity` 与借用的 `Scene*`, 提供名称属性, 组件和脚本 API |
+| [Component](../Source/Runtime/World/Component.h) | 内嵌 ComponentInfo, 通过公共 `GetEntity()` 访问所属实体; 不承担脚本生命周期 |
+| [ComponentInfo](../Source/Runtime/World/Component.h) | 组件内部的实体归属 metadata; 复制构造重置, 复制赋值保留目标 |
+| [ScriptComponentInfo](../Source/Runtime/Scripting/ScriptComponent.h) | 脚本内部的启用状态和生命周期标志; 不重复存储实体归属 |
 | 数据组件 | 保存状态, 由 `System` 批量处理, 不拥有 `Update` 生命周期 |
 | [ScriptComponent](../Source/Runtime/Scripting/ScriptComponent.h) | 提供对象局部行为和生命周期回调; 不自行注册全局更新 |
 | `ScriptContainer` | `Scene` 私有维护的 registry 组件, 独占脚本实例 |
@@ -36,23 +39,40 @@
 
 ## 对象与组件
 
-`CreateEntity(name)` 创建实体并复制名称, 省略名称时使用空字符串. Scene 为每个实体建立一份内部 [EntityInfo](../Source/Runtime/World/EntityInfo.h), 保存名称, 自身启用状态和待销毁状态; 脚本实例仍由独立的 `ScriptContainer` 保存. `Transform` 按需添加, 非空间对象不必拥有它. `Entity` 是可复制句柄, 不持有名称, 组件或脚本数组, 也不拥有 `Update`.
+`CreateEntity(name)` 创建实体并复制名称, 省略名称时使用空字符串. Scene 为每个实体建立一份内部 [EntityInfo](../Source/Runtime/World/EntityInfo.h) 结构体, 以私有字段保存名称, 自身启用状态和待销毁状态; 脚本实例仍由独立的 `ScriptContainer` 保存. `Transform` 按需添加, 非空间对象不必拥有它. `Entity` 是可复制句柄, 不持有名称, 组件或脚本数组, 也不拥有 `Update`.
 
-名称通过 `Entity::GetName()` 和 `SetName(std::string_view)` 访问, 复制的句柄共享同一份名称. `GetName` 返回只读 `std::string_view`; `SetName` 复制输入, 允许空字符串, 不要求名称唯一. 改名是数据修改, 可在正常更新回调中直接执行, 无须排队提交. 默认或失效句柄读写名称都会报错; pending destroy 实体在实际清理前可读取名称, 但不能改名. World 已请求关闭, 正在关闭, 已关闭或故障时拒绝改名; 关闭或故障清理前, 仍存活的实体名称可读.
+名称通过 `Entity::GetName()` 和 `SetName(std::string_view)` 访问, 复制的句柄共享同一份名称. `GetName` 返回只读 `std::string_view`; `SetName` 复制输入, 允许空字符串, 不要求名称唯一. 改名是数据修改, 可在正常更新回调中直接执行, 无须排队提交. 默认或失效句柄读写名称都会报错; 已请求销毁的实体在实际清理前可读取名称, 但不能改名. World 已请求关闭, 正在关闭, 已关闭或故障时拒绝改名; 关闭或故障清理前, 仍存活的实体名称可读.
 
 `EntityInfo` 还预留空字符串 `Tag` 和 32 位 `LayerMask`, 暂不提供访问接口. `LayerMask` 每一位表示一个层, 可表达同时属于多个层, 默认值为 `1` (仅第 0 层); `0` 表示不属于任何层. 当前没有标签注册或查询, 层筛选及对应的渲染/物理行为, 预留字段不影响对象更新和绘制.
 
-公共数据组件使用 `AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 和 `RemoveComponent`. 重复添加组件报错, 移除不存在的组件无操作. `EntityInfo` 与 `ScriptContainer` 不通过普通组件 API 暴露. 用户不能增删或查询 `EntityInfo` 组件, 名称和启停状态使用 Entity 的属性接口.
+公共数据组件使用 `AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 和 `RemoveComponent`. 重复添加组件报错, 移除不存在的组件无操作. `EntityInfo`, `ScriptContainer` 和组件 metadata 不通过普通组件 API 暴露. 用户不能增删或查询 `EntityInfo` 组件, 名称和启停状态使用 Entity 的属性接口.
 
-EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存在性查询, view 查询和移除; `AddComponent<Tag>` 返回 `void`, `GetComponent` / `TryGetComponent` 不适用于这种标签. 具有实例存储的普通组件仍返回引用或指针.
+`Component` 位于 `Runtime/World`, 内嵌公共 metadata 并提供实体访问能力, 没有虚函数或逐帧回调. `Transform` 与 `MeshRenderer` 仍按具体类型存入 EnTT, `ScriptComponent` 仍由 `ScriptContainer` 独占持有. 启用接口与全部脚本生命周期回调保留在 `ScriptComponent`, 普通组件由相应 System 处理. 公共基类不增加基类匹配查询; 两套组件与脚本 API 继续分开使用. 自定义纯数据类型和空标签仍可不继承 `Component`.
+
+每个组件在基类中内嵌一份 `ComponentInfo`, 每个脚本另外内嵌一份独立的 `ScriptComponentInfo`. 两个 Info 类型均为字段公开的 `struct`, 但组件持有的 `m_Info` 和 `m_ScriptInfo` 成员保持 private, 不向调用者暴露 Info 引用. metadata 不单独分配, 生命周期与所在实例一致; Scene 负责挂载时写入实体归属. 具体组件的 Info 外字段均参与其正常 C++ 复制, Info 自身的复制操作处理身份与运行状态.
+
+组件和脚本的派生析构期间, 内嵌 Info 仍然有效. EnTT 内部搬移组件时通过移动操作转移实体归属并清空源归属, 无需 Scene 的外置 metadata 容器或释放回调. 元数据类型不通过普通组件 API 暴露.
+
+以下约定由组件作者和调用者遵守, 不通过删除复制操作强制限制:
+
+- 数据复制使用 const 左值源, 不对已挂载数据组件进行手动移动或交换. 右值赋值可能选择移动操作并改变实体归属; 要复制临时结果, 先将其保存为 const 局部变量.
+- EnTT 数据组件必须有正确转移基类 Info 的移动构造和移动赋值. 声明析构函数或复制操作后, 应显式提供移动操作, 通常可使用 `= default`; 同时需要复制时也显式 default 复制操作. `is_move_constructible` / `is_move_assignable` 只能检查表达式合法, 无法排除右值回退到复制, 不能代替此约定.
+- 自定义复制实现应调用基类复制操作, 自定义移动实现应调用基类移动操作. 字符串和容器沿用值复制, 指针和资源句柄沿用自身语义; 需要克隆资源时由具体类型明确实现.
+- 给运行中的脚本赋值只替换业务字段, 不重新执行 OnCreate 或 Start. 字段若与已建立的外部资源关联, 调用方负责维持该业务不变量. 同类型自赋值应安全.
+
+直接构造的组件尚未绑定实体, `GetEntity()` 返回默认的无效句柄. `AddComponent<T>()` 返回前为继承 `Component` 的数据组件绑定所属实体; 脚本在 `AddScript<T>()` 返回前绑定, 构造函数内还不能访问所属实体. `Component` 不延长实体或 Scene 的寿命, 也不支持经 `Component*` 删除对象.
+
+组件支持普通复制构造和复制赋值. 复制构造会将实体归属重置为未绑定, 脚本生命周期标志重置为默认值, 启用状态默认为 true. 复制赋值保留目标全部 Info, 包括实体归属, 启用状态和已经发生的生命周期. Info 外的字段全部按各自类型的复制语义处理, 包括 Transform 的 `localToWorld` 和 `dirty`; 不隐式排除缓存或选择深拷贝. 将副本传给 `AddComponent<T>` / `AddScript<T>` 后, 挂载流程为新实例绑定实体归属.
+
+EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存在性查询, view 查询和移除; `AddComponent<Tag>` 返回 `void`, `GetComponent` / `TryGetComponent` 不适用于这种标签. 具有实例存储的普通组件仍返回引用或指针. `MeshRenderer` 继承 `Component` 后包含内嵌 metadata, 已不属于空标签; `AddComponent<MeshRenderer>()` 返回引用, 也支持 `GetComponent` / `TryGetComponent`.
 
 `Transform` 使用 GLM 的位置, 四元数和缩放, 默认值为零位置, 单位旋转和单位缩放. 修改这些字段后设置 `dirty = true`. `localToWorld` 是派生缓存, 由 `TransformSystem` 在所有 `LateUpdate` 和本批删除清理之后更新. `World::Update` 正常返回且 World 未关闭时, 矩阵反映本帧已标脏的 TRS 修改, 包括删除回调对存活对象的修改. 回调内应读取当前 TRS, 不保证 `localToWorld` 已反映本帧修改; 清理期间请求关闭时跳过矩阵更新. 首版没有父子层级. 数学约定沿用 [顶点与矩阵](Assets.md#顶点与矩阵).
 
 脚本通过 `AddScript<T>`, `GetScript<T>`, `HasScript<T>` 和 `RemoveScript<T>` 操作. 每个 `Entity` 只允许一个相同具体类型的实例, 查询使用精确类型匹配, 不匹配派生类型. 待销毁实例仍占用该类型直到清理结束, 防止新旧实例混淆. 查询会立即隐藏待销毁的脚本及待销毁 `Entity` 上的全部脚本.
 
-脚本状态和 `ScriptId` 保存在实例上; 容器条目只保存具体类型和 `unique_ptr`. `ScriptId` 在一个 `Scene` 内递增且不复用, 不作为持久化 ID. 这样脚本容器移动或扩容时不需要另行同步状态. 构造函数执行时尚未绑定 `Entity`, 只适合初始化自身字段; `SetEnabled` 可以用于设置初始启用状态.
+脚本状态保存在实例内嵌的 `ScriptComponentInfo` 中; 容器条目只保存具体类型和实例的 `unique_ptr`, 查询按所属实体和具体脚本类型定位. 脚本没有独立的数值 ID. 脚本容器移动或扩容不会移动实例. 构造函数内 `GetEntity()` 尚未绑定; `SetEnabled` 直接修改同一份 Info, 不需要额外的初始启用字段.
 
-`SetActive` 修改 `Entity` 的期望启用状态. 首版 `activeInHierarchy` 等于未待销毁对象的 `activeSelf`, 不表达尚未实现的父子关系. 用户玩法系统和渲染提取通过 `Scene::IsActive(handle)` 过滤 inactive 与 pending destroy 对象. `TransformSystem` 仍更新 inactive 对象的脏矩阵, 清理系统也不按 active 过滤.
+`SetActive` 修改 `Entity` 的期望启用状态. 首版 `activeInHierarchy` 等于未待销毁对象的 `activeSelf`, 不表达尚未实现的父子关系. 用户玩法系统和渲染提取通过 `Scene::IsActive(handle)` 过滤 inactive 与已请求销毁的对象. `TransformSystem` 仍更新 inactive 对象的脏矩阵, 清理系统也不按 active 过滤.
 
 ## 句柄与引用有效期
 
@@ -60,7 +80,8 @@ EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存�
 | --- | --- |
 | `Entity` | 借用 `Scene`; 所属 `World` 和 `Scene` 均禁止复制和移动, 必须在 `Entity` 的任何使用期间保持存活 |
 | `Entity::IsValid` | 只检查仍存活的所属 `Scene` 中实体的完整 ID/版本. 默认 `Entity` 和已清理实体返回 `false`; 不能对已经析构的 `Scene` 执行此检查 |
-| pending destroy `Entity` | `IsValid` 暂时为 `true`, `IsPendingDestroy` 为 `true`, 不再参与脚本和玩法更新; 普通数据在实际清理前仍可读取 |
+| `Component::GetEntity()` 返回的 `Entity` | 沿用 Entity 的借用规则. 请求销毁后仍可读; 实体清理或 World 关闭后失效, World 析构后不可再使用 |
+| 已请求销毁的 `Entity` | `IsValid` 暂时为 `true`, `IsDestroyRequested` 为 `true`, 不再参与脚本和玩法更新; 普通数据在实际清理前仍可读取 |
 | `GetName()` 返回的 `std::string_view` | 借用 Scene 内的名称数据. 改名或 `EntityInfo` 存储重排后须重新获取; 实体清理或 Scene 关闭后不可再使用旧视图 |
 | 数据组件的 `T&` / `T*` | 移除自身组件后失效; 默认存储删除其他组件, 排序或 owning group 重排也可能移动它. 结构修改后重新查询, 不跨帧缓存为默认使用方式 |
 | 脚本的 `T&` / `T*` | `unique_ptr` 保证容器增长不搬动脚本本体. 实际脚本清理, `Entity` 清理或 `World` 关闭后失效 |
@@ -73,30 +94,32 @@ EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除�
 
 ## 生命周期状态转移
 
-每次 `World::Update` 先提交本批结构修改, 再由 `ScriptSystem` 收集已有脚本实例的快照并运行生命周期回调. 结构提交操作中添加的脚本会进入本次快照; 快照收集后, 在初始化或更新回调中添加的脚本可以立即查询和配置, 从下一次 `Update` 开始进入快照. 快照只借用实例地址, 不保存脚本容器的迭代器或条目引用.
+每次 `World::Update` 先提交本批结构修改, 再由 `ScriptSystem::Prepare` 收集已有脚本实例的快照并处理创建, 启停和首次启动回调. 结构提交操作中添加的脚本会进入本次快照; 快照收集后, 在初始化或更新回调中添加的脚本可以立即查询和配置, 从下一次 `Update` 开始进入快照. 快照只借用实例地址, 不保存脚本容器的迭代器或条目引用.
 
-实例分别记录用户请求的 `enabled`, 已尝试 `Awake`, 已送达启用通知, 已尝试 `Start`, pending destroy 和已尝试 `OnDestroy`. 尝试标记在调用用户代码前设置, 因而回调抛异常后不会在关闭阶段重试该初始化或销毁回调.
+实例用 `enabled` 保存用户设置, 用 `destroyRequested` 记录已请求销毁, 该标记在销毁回调和释放前保持为 true. `onCreateCalled`, `startCalled` 和 `onDestroyCalled` 分别记录对应的一次性回调是否已进入调用流程; 标记在调用用户代码前设置, 不表示回调成功完成. `onEnableCalled` 记录当前启用周期, 在调用 `OnEnable` 前置为 true, 在调用 `OnDisable` 前复位为 false, 不表示实例是否曾经收到过启用通知.
+
+脚本的 `OnCreate` 是挂载后的生命周期回调, 不是 C++ 构造函数, 也不在 `AddScript` 中同步执行. 它与用户系统注册时同步执行的 `System::OnCreate` 时机不同. 脚本若在首次进入快照前被请求销毁, 可以只收到 `OnDestroy`, 不收到 `OnCreate`.
 
 | 状态与输入 | 固定阶段的处理 | 后续状态 |
 | --- | --- | --- |
-| 新脚本, `Entity` 未待销毁 | 初始化阶段调用一次 `Awake`, 即使 `Entity` inactive 或脚本 disabled | 已 `Awake` |
-| 已 `Awake`, 启用目标为 `true`, 尚未送达启用通知 | 先记录已启用, 再调用 `OnEnable` | 已启用, 等待首次 `Start` 或继续运行 |
+| 新脚本, `Entity` 未待销毁 | 初始化阶段调用一次 `OnCreate`, 即使 `Entity` inactive 或脚本 disabled | 已 `OnCreate` |
+| 已 `OnCreate`, 启用目标为 `true`, 尚未送达启用通知 | 先记录已启用, 再调用 `OnEnable` | 已启用, 等待首次 `Start` 或继续运行 |
 | 已启用, 启用目标为 `false` | 先清除已启用标记, 再调用 `OnDisable` | 已停用, 保留 `Start` 是否发生的记录 |
 | 已启用且当前仍允许运行, 尚未 `Start` | 先记录已 `Start`, 再调用 `Start` | 已 `Start` |
 | 已 `Start`, 已送达启用通知, 当前仍启用, 无删除或关闭请求 | 调用本阶段 `Update` 或 `LateUpdate` | 状态不变 |
 | 请求禁用或 `Entity` inactive | 后续 `Update`/`LateUpdate` 立即跳过; 下一次启停对账送达相应通知 | 等待对账 |
 | 已 `Start` 的停用脚本请求启用 | 等待启停对账完成 `OnEnable` 后才能更新 | 不重复 `Start` |
-| `RemoveScript` 或 `DestroyEntity` | 立即阻止后续更新, 固定清理阶段处理 | pending destroy |
+| `RemoveScript` 或 `DestroyEntity` | 立即阻止后续更新, 固定清理阶段处理 | 已请求销毁 |
 | 清理已启用脚本 | `OnDisable`, 然后 `OnDestroy`, 各自独立捕获异常 | 已销毁, 随后释放实例 |
-| 清理未启用或从未 `Awake` 的脚本 | 只调用 `OnDestroy` | 已销毁, 随后释放实例 |
+| 清理未启用或从未 `OnCreate` 的脚本 | 只调用 `OnDestroy` | 已销毁, 随后释放实例 |
 
-所有本帧可执行的 `Awake` 完成后, 捕获一次启停目标, 然后处理启停通知和 `Start`. 目标由 `Entity` active, 脚本 enabled 和删除状态共同决定. 捕获前反复启停合并为最终值, 不保证每次 setter 调用产生一条通知.
+所有本帧可执行的 `OnCreate` 完成后, 捕获一次启停目标, 然后处理启停通知和 `Start`. 目标由 `Entity` active, 脚本 enabled 和删除状态共同决定. 捕获前反复启停合并为最终值, 不保证每次 setter 调用产生一条通知.
 
 启停通知回调中产生的变化不重新计算本批目标. 例如本批目标为 enabled, 另一个 `OnEnable` 回调又请求禁用它, 本批仍可送达已经捕获的 `OnEnable`, 但当前 disabled 会阻止 `Start`/`Update`, 下一帧再送达 `OnDisable`. 删除请求优先, 尚未执行的初始化通知直接跳过, 由清理阶段完成必要的停用和销毁. 这种有限批次避免 `OnEnable`/`OnDisable` 相互调用时递归追赶状态.
 
 每次 `Update`/`LateUpdate` 前都重新检查当前期望状态, 已送达启用通知, `Start` 标记及 `Entity`/脚本删除状态. 同实体脚本 A 禁用 `Entity` 后, 后续脚本 B 不会继续更新. 不承诺不同 `Entity` 的脚本执行先后; 有顺序依赖的批量逻辑应放进明确调度的 `System`.
 
-帧末清理开始时一次性捕获待删除脚本和实体. 清理回调中新请求删除的其他对象留到下一次清理, 不循环清空. 所有本批脚本回调结束后才释放实例和对应实体数据, 使 `OnDestroy` 可以读取本批尚未移除的组件.
+帧末清理开始时一次性捕获待删除脚本和实体. 普通清理和关闭流程共用 `InvokeDestroyCallbacks` 发送必要的 `OnDisable` 与 `OnDestroy`, 该函数不释放实例. 清理回调中新请求删除的其他对象留到下一次清理, 不循环清空. 所有本批脚本回调结束后才释放实例和对应实体数据, 使 `OnDestroy` 可以读取本批尚未移除的组件.
 
 ## API 与结构修改时机
 
@@ -119,9 +142,9 @@ EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除�
 
 待销毁 `Entity` 不能新增脚本, 增删数据组件或改变启用状态; 这些错误使用项目的异常路径报告.
 
-`QueueStructuralChange` 使用拥有回调的有限队列, 不是异步线程. 被捕获的对象必须存活到提交时, `Entity` 捕获也必须在执行时检查 `IsValid` 和 pending destroy. 当前不提供操作失败回滚, 一个操作抛异常会使 `World` 进入 `Faulted`, 其余操作不再执行.
+`QueueStructuralChange` 使用拥有回调的有限队列, 不是异步线程. 被捕获的对象必须存活到提交时, `Entity` 捕获也必须在执行时检查 `IsValid` 和 `IsDestroyRequested`. 当前不提供操作失败回滚, 一个操作抛异常会使 `World` 进入 `Faulted`, 其余操作不再执行.
 
-可写 `GetRegistry` 是高级入口, 用于 EnTT view 和普通组件数据访问. 不能直接 destroy/clear 实体, 增删 `Scene` 内部组件, 或修改内部生命周期状态. 数据组件结构变化仍须遵守上表; `Entity` API 的检查不能保护绕过它的原始 registry 操作. EnTT 本身只对部分迭代中增删提供保证, 见 [迭代修改限制](https://github.com/skypjack/entt/wiki/Entity-Component-System#what-is-allowed-and-what-is-not).
+可写 `GetRegistry` 是高级入口, 用于 EnTT view 和普通组件数据访问. 不能直接 destroy/clear 实体, 增删 `Scene` 内部组件, 或修改内部生命周期状态. 继承 `Component` 的数据组件必须经 `Entity::AddComponent` 添加, 不使用原始 registry 的 `emplace`, `replace` 或 `emplace_or_replace` 绕过实体绑定. 绑定在 `emplace` 返回后完成, 因而 EnTT `on_construct` 回调不能依赖此时的 `GetEntity()`; 回调应使用传入的 registry 与实体 ID. 数据组件结构变化仍须遵守上表; `Entity` API 的检查不能保护绕过它的原始 registry 操作. EnTT 本身只对部分迭代中增删提供保证, 见 [迭代修改限制](https://github.com/skypjack/entt/wiki/Entity-Component-System#what-is-allowed-and-what-is-not).
 
 ## 系统调度
 
@@ -129,7 +152,7 @@ EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除�
 
 ```text
 提交本批结构修改
-ScriptSystem: 收集快照, Awake, 启停对账, Start
+ScriptSystem: 收集快照, OnCreate, 启停对账, Start
 用户 PreUpdate systems
 ScriptSystem.Update
 用户 Update systems
@@ -145,11 +168,11 @@ ScriptSystem: 帧末删除清理
 
 `World::Update` 不调用 `BeginFrame`, 不等待 GPU, 不依赖窗口是否可呈现. `Application` 先推进场景, 再尝试取得渲染帧; 只有每槽 GPU 数据更新发生在成功 `BeginFrame` 后. 暂停与回调时序见 [应用与帧流程](Architecture.md#应用与帧流程). 固定时间步, 物理阶段和任务并行尚未实现.
 
-脚本快照和删除批次容器复用容量, 对象数量增加时可能扩容. 本批没有待删除脚本时跳过脚本容器的压缩扫描, 仍照常回收待删除实体并清空快照. 新脚本实例和排队操作按请求分配, 没有新增逐帧 GPU 等待或 GPU 资源重建. 当前未测量对象模型的性能上限.
+脚本快照和删除批次容器复用容量, 对象数量增加时可能扩容. 本批没有待删除脚本时跳过脚本容器的压缩扫描, 仍照常回收待删除实体并清空快照. Info 内嵌于组件, 不额外分配 metadata 或容器节点. 新脚本实例和排队操作仍按请求分配, 没有新增逐帧 GPU 等待或 GPU 资源重建. 当前未测量对象模型的性能上限.
 
 ## 渲染接入
 
-实体同时拥有 `MeshRenderer` 和 `Transform` 才参与模型绘制. `MeshRenderer` 当前是空标签, 所有标记对象共用 `RenderPipeline` 加载的 Viking room 网格, 纹理和管线, 不拥有 GPU 对象. 只有 `Transform` 的实体, 没有 `Transform` 的标签实体, inactive 或 pending destroy 对象均不绘制. 多资产和材质支持接入时再为它增加明确的资产引用.
+实体同时拥有 `MeshRenderer` 和 `Transform` 才参与模型绘制. `MeshRenderer` 当前仅保存继承的内嵌 metadata, 所有带此组件的对象共用 `RenderPipeline` 加载的 Viking room 网格, 纹理和管线, 不拥有 GPU 对象. 只有 `Transform` 或只有 `MeshRenderer` 的实体, inactive 或已请求销毁的对象均不绘制. 多资产和材质支持接入时再为它增加明确的资产引用.
 
 `RenderPipeline::Render` 接收所属 `World` 已完成 `Update` 的 `Scene`, 将符合条件的 `localToWorld` 复制到复用容量的矩阵数组, 不保存 `Entity` 或组件指针. 组件字段变更后须先标脏并完成 `World::Update`, 再进入渲染. 每个对象使用完整的平移, 旋转和缩放矩阵; 视图与投影暂时使用固定相机, 详见 [顶点与矩阵](Assets.md#顶点与矩阵).
 
@@ -159,7 +182,7 @@ ScriptSystem: 帧末删除清理
 
 ## 故障与场景关闭
 
-普通 `Awake`, `OnEnable`, `OnDisable`, `Start`, `Update`, `LateUpdate`, 用户 `System` 更新或结构提交抛异常时, `World` 标为 `Faulted` 并传播异常. 不继续执行该帧, 不允许再 `Update`, 不重试失败的生命周期. 调用方完成诊断后调用 `World::Shutdown`, World 析构也会执行该清理. 参数校验在进入 `Update` 前失败时不改变 `World` 状态.
+普通 `OnCreate`, `OnEnable`, `OnDisable`, `Start`, `Update`, `LateUpdate`, 用户 `System` 更新或结构提交抛异常时, `World` 标为 `Faulted` 并传播异常. 不继续执行该帧, 不允许再 `Update`, 不重试失败的生命周期. 调用方完成诊断后调用 `World::Shutdown`, World 析构也会执行该清理. 参数校验在进入 `Update` 前失败时不改变 `World` 状态.
 
 `World::Shutdown` 幂等且不抛异常. 回调内调用它只设置关闭请求, 立即阻止后续系统和脚本更新, 在外层 `Update` 正常返回前完成关闭. 若回调请求关闭后又抛异常, 仍按 `Faulted` 路径传播, 由调用方在栈展开后调用 `Shutdown`. `OnCreate` 内请求关闭时, 成功初始化的系统会先发布再关闭, `AddSystem` 报错, 不返回已释放对象的引用. 调用者仍须保证不会在回调中直接析构正在执行的 `World`.
 
@@ -225,6 +248,6 @@ scene.QueueStructuralChange([](Scene& target)
 
 ## 验证与后续扩展
 
-[SceneChecks.cpp](../Tests/Scene/SceneChecks.cpp) 覆盖 World 唯一性与所有权, 名称初始化与修改, 句柄共享名称及失效访问, 清理重排后的名称与状态归属, 生命周期, 结构修改, 系统阶段和异常关闭; [SceneRenderChecks.cpp](../Tests/Rendering/SceneRenderChecks.cpp) 验证渲染提取和矩阵快照, 两者都在 CPU 路径运行. `Application` 集成与实际管线像素探针的覆盖范围见 [测试与验证](Testing.md).
+[SceneChecks.cpp](../Tests/Scene/SceneChecks.cpp) 覆盖 World 唯一性与所有权, 名称初始化与修改, 句柄共享名称及失效访问, 组件绑定与移动约束, metadata 析构有效期与组件复制语义, 删除/排序/owning group 重排后的归属, 生命周期, 结构修改, 系统阶段和异常关闭; [SceneRenderChecks.cpp](../Tests/Rendering/SceneRenderChecks.cpp) 验证渲染提取和矩阵快照, 两者都在 CPU 路径运行. `Application` 集成与实际管线像素探针的覆盖范围见 [测试与验证](Testing.md).
 
-后续持久化需要稳定的实体和资产身份, 脚本/组件类型注册, 字段规则及引用恢复, 不把当前 EnTT ID, `ScriptId`, RTTI 名字或地址直接写成长期文件契约. 层级树需要补父子关系, 环检测, 删除和 active 传播规则; 编辑态脚本需要独立的执行策略. 这些能力尚未实现, 不由当前接口名称推断为已支持.
+后续持久化需要稳定的实体和资产身份, 脚本/组件类型注册, 字段规则及引用恢复, 不把当前 EnTT ID, RTTI 名字或地址直接写成长期文件契约. 层级树需要补父子关系, 环检测, 删除和 active 传播规则; 编辑态脚本需要独立的执行策略. 这些能力尚未实现, 不由当前接口名称推断为已支持.
