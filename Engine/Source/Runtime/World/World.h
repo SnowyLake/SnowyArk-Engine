@@ -50,7 +50,7 @@ private:
     bool m_ShutdownRequested = false;
 
 public:
-    /// Throws if another World still exists, even if that World has been shut down.
+    /// Initializes Time. Throws without changing Time if another World still exists, even if that World has been shut down.
     World();
     World(const World&) = delete;
     World(World&&) = delete;
@@ -60,7 +60,8 @@ public:
 
     /// Commits one Scene batch, runs fixed system/script phases, cleans up, then refreshes derived transforms unless closing.
     /// Derived matrices are current after a successful non-closing Update, not during callbacks. An uncaught callback error faults the World.
-    void Update(float deltaTime);
+    /// The driver advances Time before calling Update; this method does not advance the clock.
+    void Update();
 
     /// Register before the first Update; explicit phase precedes constructor arguments. Registration during OnCreate is rejected.
     template <typename T, typename... Args>
@@ -93,7 +94,7 @@ private:
     void RequireStructuralPhase() const;
     bool CanExecute() const;
     System& AddSystemInstance(std::unique_ptr<System> system, std::type_index type, SystemPhase phase);
-    void UpdateSystems(SystemPhase phase, float deltaTime);
+    void UpdateSystems(SystemPhase phase);
     void ShutdownSystems() noexcept;
     System* FindSystem(std::type_index type) const;
 

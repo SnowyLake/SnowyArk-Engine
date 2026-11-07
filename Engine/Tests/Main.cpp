@@ -24,6 +24,7 @@
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/FrameBegin.h>
 #include <Runtime/GAL/GALBuffer.h>
@@ -173,7 +174,8 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     auto model = scene.CreateEntity("GPU model");
     model.AddComponent<Transform>();
     model.AddComponent<MeshRenderer>();
-    sceneWorld->Update(0.0f);
+    Time::Advance(0.0f);
+    sceneWorld->Update();
     std::unique_ptr<GALBuffer> vertexBuffer;
     std::unique_ptr<GALBuffer> indexBuffer;
     std::unique_ptr<GALBuffer> shortIndexBuffer;
@@ -405,7 +407,8 @@ void TestRunner::RunGpuResourceChecks(Window& window)
         auto& transform = model.GetComponent<Transform>();
         transform.rotation = glm::angleAxis(glm::radians(static_cast<float>(rendered) * 22.5f), glm::vec3(0.0f, 0.0f, 1.0f));
         transform.dirty = true;
-        sceneWorld->Update(0.0f);
+        Time::Advance(0.0f);
+        sceneWorld->Update();
         const auto transforms = RenderTransforms::Create(transform.localToWorld, swapChain->GetExtent());
         uniformBuffers.at(slot)->Write(std::as_bytes(std::span { &transforms, 1 }));
         RequireThrows([&] { commandBuffer->SetResourceSet(*resourceSets.at(slot)); }, "Pipeline binding does not leak across recordings");
@@ -620,7 +623,8 @@ int main(const int argc, char* argv[])
     {
         Application application;
         bool called = false;
-        application.Tick(0.0f, [&](GALCommandBuffer&) { called = true; });
+        Time::Advance(0.0f);
+        application.Tick([&](GALCommandBuffer&) { called = true; });
         TestRunner::Require(!called, "Uninitialized runtime skips frame hooks");
         TestRunner::RequireThrows([&] { application.GetDevice(); }, "Device borrow requires initialized runtime");
         TestRunner::RequireThrows([&] { application.GetSwapChain(); }, "Swapchain borrow requires initialized runtime");

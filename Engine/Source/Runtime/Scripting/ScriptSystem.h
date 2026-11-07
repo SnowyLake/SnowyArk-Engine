@@ -27,8 +27,8 @@ private:
     std::vector<entt::entity> m_DestroyEntities;
 
     void Prepare(World& world);
-    void Update(World& world, float deltaTime);
-    void LateUpdate(World& world, float deltaTime);
+    void Update(World& world);
+    void LateUpdate(World& world);
     void Cleanup(World& world);
     void Shutdown(World& world) noexcept;
 

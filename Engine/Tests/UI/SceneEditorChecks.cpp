@@ -13,6 +13,7 @@
 
 #include <Editor/UI/SceneEditor.h>
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Transform/Transform.h>
 #include <Runtime/World/Scene.h>
@@ -121,7 +122,8 @@ void TestRunner::RunSceneEditorChecks()
     editor.Select(first);
     frame();
     auto& transform = first.GetComponent<Transform>();
-    world.Update(0.0f);
+    Time::Advance(0.0f);
+    world.Update();
     const int selectedId = static_cast<int>(entt::to_integral(first.GetHandle()));
     const auto componentId = ImHashStr("Transform", 0, ImHashData(&selectedId, sizeof(selectedId), inspector->IDStack.back()));
     const auto tableId = ImHashStr("TransformFields", 0, componentId);
@@ -150,7 +152,8 @@ void TestRunner::RunSceneEditorChecks()
     };
     editNumber(0, 0, "2.5");
     Require(transform.position.x == 2.5f && transform.dirty, "Position input writes the selected Transform and marks it dirty");
-    world.Update(0.0f);
+    Time::Advance(0.0f);
+    world.Update();
     Require(transform.localToWorld[3][0] == 2.5f && !transform.dirty, "Editor changes reach derived matrices in the next World update");
     editNumber(1, 2, "450");
     Require(editor.m_RotationDegrees.z == 450.0f && std::abs(glm::dot(transform.rotation, glm::quat(glm::radians(glm::vec3(0.0f, 0.0f, 90.0f))))) > 0.9999f,
@@ -230,14 +233,16 @@ void TestRunner::RunSceneEditorChecks()
     scene.DestroyEntity(first);
     frame();
     Require(editor.m_Selected.GetHandle() == entt::null, "Pending destruction clears selection before component cleanup");
-    world.Update(0.0f);
+    Time::Advance(0.0f);
+    world.Update();
     const auto reused = scene.CreateEntity("Replacement");
     Require(entt::to_entity(first.GetHandle()) == entt::to_entity(reused.GetHandle()), "Selection regression exercises a recycled entity index");
     frame();
     Require(editor.m_Selected.GetHandle() == entt::null, "A recycled entity ID does not inherit selection");
     editor.Select(reused);
     scene.DestroyEntity(reused);
-    world.Update(0.0f);
+    Time::Advance(0.0f);
+    world.Update();
     scene.CreateEntity("Recycled before drawing");
     frame();
     Require(editor.m_Selected.GetHandle() == entt::null, "Destruction and ID reuse between UI frames invalidate the stored generation");
@@ -313,7 +318,8 @@ void TestRunner::RunSceneEditorChecks()
     Require(editor.m_Selected == created, "Right-click selects the entity targeted by its context menu");
     chooseMenuItem(0);
     Require(created.IsValid() && created.IsDestroyRequested() && editor.m_Selected.GetHandle() == entt::null, "Hierarchy deletion requests deferred cleanup and clears selection immediately");
-    world.Update(0.0f);
+    Time::Advance(0.0f);
+    world.Update();
     Require(!created.IsValid() && peer.IsValid(), "World cleanup removes the deleted entity without touching peers");
     frame();
     editor.Select(peer);

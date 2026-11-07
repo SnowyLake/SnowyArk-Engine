@@ -22,7 +22,7 @@ public:
     {
     }
 
-    virtual void Update(World&, float)
+    virtual void Update(World&)
     {
     }
 

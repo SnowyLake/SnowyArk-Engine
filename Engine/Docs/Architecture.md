@@ -14,7 +14,7 @@
 
 本文说明当前实现的模块职责, 调用流程与依赖边界, 供使用和扩展引擎时查阅. 当前实现是 Windows 单窗口渲染引擎和轻量编辑器入口. Vulkan 后端支持静态几何上传, `Uniform` 与采样纹理, 离屏颜色和深度附件, 显式资源依赖, 面剔除, straight-alpha 混合及深度比较. 示例从 OBJ 加载模型, 绘制到离屏目标后采样合成到 swapchain, 最后叠加 ImGui 面板.
 
-`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. `Transform`, `MeshRenderer` 和 `ScriptComponent` 共享 `Component` 基类及实体归属接口; metadata 内嵌于各自实例, 组件复制处理 Info 外的数据, 复制构造重置身份而复制赋值保留目标身份. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为.
+`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. `Time` 集中管理全局游戏时间, 系统和脚本通过静态方法读取当前步长与累计时间. `Transform`, `MeshRenderer` 和 `ScriptComponent` 共享 `Component` 基类及实体归属接口; metadata 内嵌于各自实例, 组件复制处理 Info 外的数据, 复制构造重置身份而复制赋值保留目标身份. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为.
 
 编辑器提供可停靠的 Hierarchy, Scene, Inspector 和 Console 面板, 支持相机导航和 Transform Gizmo. 可以新建, 选择和删除实体, 即时编辑名称, Active 和 Transform, 添加或移除 Transform 与 MeshRenderer. 示例显示三个共享 Viking room 资源的对象, 均由用户手动编辑. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 父子层级, 场景持久化, Undo, 通用反射, 多资产与材质系统和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
 
@@ -33,7 +33,7 @@ Runtime 的职责划分:
 
 | 模块 | 职责 |
 | --- | --- |
-| `Core` | 日志与可执行文件路径 |
+| `Core` | 日志, 全局游戏时间与可执行文件路径 |
 | `Platform` | 窗口, 事件和原生窗口信息; Windows 实现使用 GLFW |
 | `Application` | 拥有唯一 `World` 和渲染子系统, 组织模拟, 帧推进和关闭 |
 | `World` | `World` 运行时调度与关闭, `System` 契约, `Scene` 实体与组件存储, `Entity` 属性接口与内部 `EntityInfo`, `Component` 与内嵌 `ComponentInfo` 元数据, 结构修改提交 |
@@ -47,11 +47,17 @@ Runtime 的职责划分:
 
 ## 应用与帧流程
 
-主循环位于 [EditorApplication.cpp](../Source/Editor/EditorApplication.cpp), 使用 `steady_clock` 计算以秒为单位的 `deltaTime`. 可绘制时处理窗口事件; framebuffer 为零时调用 `Window::WaitEvents`, 避免空转. 编辑器在不可绘制及恢复后的首个 `Tick` 传入 0, 不把最小化等待时间累加到模拟. `Tick` 本身不等待窗口事件, 但可能等待 GPU fence 或 swapchain acquire.
+[`Time`](../Source/Runtime/Core/Time.h) 使用私有静态状态保存游戏时间, `GetDeltaTime()` 返回本次模拟步长 (`float`), `GetTime()` 返回累计游戏时间 (`double`), 单位均为秒. 读取只返回缓存值, 不采样时钟. 所有访问限定在主线程; `Initialize`, `Update` 和 `Advance` 是主循环及测试驱动入口, 不在系统, 脚本或其他帧回调内调用. `Application::Tick` 和 `World::Update` 消费当前时间, 不自行推进, 同次更新的所有阶段读取同一份时间状态.
 
-[`Application::Initialize`](../Source/Runtime/Application/Application.h) 创建含一个空 `Scene` 的 `World`; 调用方通过 `GetWorld()` 注册系统, 通过 `GetWorld().GetScene()` 建立实体和脚本. Editor 在调用 `Tick` 前构建 UI, 将属性修改写回选中的实体, 并取得 Scene 内容区矩形与相机矩阵. `Tick` 要求 `deltaTime` 有限且非负, 每次按以下顺序执行:
+`Time::Initialize()` 清零步长和累计时间, 并重置 `steady_clock` 基准. 成功创建 World 时自动初始化; 拒绝创建第二个 World 时不改变时间. 关闭和析构保留最后的时间值, 下一次成功创建 World 时重新清零. 首次推进前的系统注册回调读到零; 帧内的结构提交, 脚本初始化及更新回调读到当前步长. 编辑器在加载结束, 进入主循环前调用 `Time::Update(true)`, 将步长设为 0 并刷新计时基准, 保留累计时间, 不将加载耗时计入首帧.
 
-1. `World::Update(deltaTime)` 执行脚本和系统, 完成本批删除清理后更新派生矩阵; 关闭请求及回调内数据有效期见 [系统调度](ObjectModel.md#系统调度).
+主循环位于 [EditorApplication.cpp](../Source/Editor/EditorApplication.cpp). 可绘制时处理窗口事件; framebuffer 为零时调用 `Window::WaitEvents`, 避免空转. 每轮处理事件后, 通过 `Time::Update(paused)` 采样一次时钟. 窗口在处理事件前或处理后不可绘制时, `paused` 为 true: 步长为 0, 累计时间不增加, 但仍刷新计时基准. 因此最小化等待及恢复后的首帧不会推进游戏时间. 零步长仍执行 World 更新和生命周期处理. `Tick` 本身不等待窗口事件, 但可能等待 GPU fence 或 swapchain acquire.
+
+脱离窗口的测试在创建 World 后调用 `Time::Advance(seconds)`, 再调用 `World::Update()`. `Advance` 接受有限且非负的步长, 包括 0, 并刷新实时计时基准; 非法输入抛出异常且不改变时间状态. 每次模拟更新前由驱动选择一次 `Update` 或 `Advance`, 不同时调用两者. 当前没有时间缩放, 固定步长调度或多 World 独立时钟.
+
+[`Application::Initialize`](../Source/Runtime/Application/Application.h) 创建含一个空 `Scene` 的 `World`; 调用方通过 `GetWorld()` 注册系统, 通过 `GetWorld().GetScene()` 建立实体和脚本. Editor 在推进 Time 后, 调用 `Tick` 前构建 UI, 将属性修改写回选中的实体, 并取得 Scene 内容区矩形与相机矩阵. 每次 `Tick` 按以下顺序执行:
+
+1. `World::Update()` 执行脚本和系统, 完成本批删除清理后更新派生矩阵; 关闭请求及回调内数据有效期见 [系统调度](ObjectModel.md#系统调度).
 2. 处理窗口尺寸并调用 `BeginFrame`, 等待当前帧槽和 acquire 图像. 不可绘制或无可用帧时到此返回, 已完成的场景更新仍有效.
 3. 按 Scene 区域的宽高更新当前槽附件, 提取本帧可渲染对象并更新每对象 `Uniform`, 将模型绘制到局部原点的离屏颜色/深度附件. 没有 Scene 输出回调时先将 `sceneViewport` 裁剪到 swapchain 范围.
 4. 场景区域非空时将颜色图转换为采样状态. 有 Scene 输出回调时交出当前槽纹理; 否则在 swapchain 的 color-only pass 中按裁剪后的 viewport/scissor 合成. 最后执行 `drawOverlay`.

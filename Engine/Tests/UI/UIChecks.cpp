@@ -9,6 +9,7 @@
 #include <Editor/UI/EditorUI.h>
 #include <Editor/UI/SceneEditor.h>
 #include <Runtime/Application/Application.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
@@ -69,7 +70,8 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
             RequireThrows([&] { ui.GetRenderer()->Render(*commands); }, "ImGui rejects a color attachment that differs from its pipeline format");
             commands->EndRendering();
         }
-        sceneWorld.Update(0.0f);
+        Time::Advance(0.0f);
+        sceneWorld.Update();
         renderPipeline.Render(
             device, *commands, swapChain, scene,
             [&](GALCommandBuffer& overlayCommands)
@@ -113,9 +115,9 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         {
         }
 
-        void Update(const float deltaTime) override
+        void Update() override
         {
-            m_Elapsed += deltaTime;
+            m_Elapsed += Time::GetDeltaTime();
             auto& transform = GetEntity().GetComponent<Transform>();
             transform.position.x = m_Elapsed;
             transform.dirty = true;
@@ -150,7 +152,8 @@ void TestRunner::RunApplicationUIChecks(Window& window)
     auto peer = scene.CreateEntity("Peer model");
     peer.AddComponent<Transform>().position = { -1.0f, 0.0f, 0.0f };
     peer.AddComponent<MeshRenderer>();
-    application.Tick(0.25f);
+    Time::Advance(0.25f);
+    application.Tick();
     Require(elapsed == 0.25f && model.GetComponent<Transform>().localToWorld[3][0] == 0.25f, "Application advances scripts and derived transforms before rendering");
     Require(ImGui::GetCurrentContext() == nullptr, "Runtime renders without an editor UI");
     bool callbackThrew = false;
@@ -187,7 +190,8 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         };
         application.GetSwapChain().Resize(0, 0);
         prepare();
-        application.Tick(0.5f, overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
+        Time::Advance(0.5f);
+        application.Tick(overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
         Require(prepared == 1 && drawn == 0 && elapsed == 0.75f && model.GetComponent<Transform>().localToWorld[3][0] == 0.75f,
                 "Skipped acquisition still runs input and Scene simulation, but does not render UI");
         application.GetSwapChain().Resize(window.GetWidth(), window.GetHeight());
@@ -195,12 +199,14 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         {
             window.PumpEvents();
             prepare();
-            application.Tick(0.125f, overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
+            Time::Advance(0.125f);
+            application.Tick(overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
         }
         Require(drawn == 4 && prepared >= drawn + 1 && elapsed == 0.75f + static_cast<float>(prepared - 1) * 0.125f, "Simulation advances on every Tick across skipped frames and ring reuse");
         for (uint32_t attempt = 0; attempt < 16; ++attempt)
         {
-            application.Tick(0.0f, [](GALCommandBuffer&) { throw std::runtime_error("Frame hook failure probe"); });
+            Time::Advance(0.0f);
+            application.Tick([](GALCommandBuffer&) { throw std::runtime_error("Frame hook failure probe"); });
         }
     }
     catch (const std::runtime_error& exception)
@@ -220,7 +226,8 @@ void TestRunner::RunApplicationUIChecks(Window& window)
     RequireThrows([&] { application.GetWorld(); }, "Scene borrow is rejected after runtime shutdown");
     Require(application.Initialize(window), "Application reinitializes after scene and rendering shutdown");
     Require(application.GetWorld().GetScene().GetRegistry().storage<entt::entity>().free_list() == 0, "Reinitialization owns a new empty Scene");
-    application.Tick(0.0f);
+    Time::Advance(0.0f);
+    application.Tick();
     application.Shutdown();
 }
 }

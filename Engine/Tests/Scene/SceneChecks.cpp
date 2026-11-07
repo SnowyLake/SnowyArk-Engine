@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -7,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -15,6 +17,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/Transform/Transform.h>
@@ -68,12 +71,12 @@ private:
             Emit("Start");
         }
 
-        void Update(float) override
+        void Update() override
         {
             Emit("Update");
         }
 
-        void LateUpdate(float) override
+        void LateUpdate() override
         {
             Emit("Late");
         }
@@ -129,7 +132,7 @@ private:
             Emit(world, "Create");
         }
 
-        void Update(World& world, float) override
+        void Update(World& world) override
         {
             Emit(world, "Update");
         }
@@ -187,7 +190,7 @@ private:
         {
             ++startCount;
         }
-        void Update(float) override
+        void Update() override
         {
             ++updateCount;
         }
@@ -243,7 +246,7 @@ private:
     class RotateSystem : public System
     {
     public:
-        void Update(World& world, const float deltaTime) override
+        void Update(World& world) override
         {
             auto& scene = world.GetScene();
             auto view = scene.GetRegistry().view<Transform, RotateSpeed>();
@@ -251,7 +254,7 @@ private:
             {
                 if (scene.IsActive(handle))
                 {
-                    Rotate(view.get<Transform>(handle), view.get<RotateSpeed>(handle).degreesPerSecond, deltaTime);
+                    Rotate(view.get<Transform>(handle), view.get<RotateSpeed>(handle).degreesPerSecond, Time::GetDeltaTime());
                 }
             }
         }
@@ -260,11 +263,11 @@ private:
     class RotateSelf : public ScriptComponent
     {
     public:
-        void Update(const float deltaTime) override
+        void Update() override
         {
             if (auto* transform = GetEntity().TryGetComponent<Transform>())
             {
-                Rotate(*transform, 90.0f, deltaTime);
+                Rotate(*transform, 90.0f, Time::GetDeltaTime());
             }
         }
     };
@@ -272,6 +275,7 @@ private:
 public:
     static void Run()
     {
+        CheckTime();
         CheckWorldOwnership();
         CheckHandles();
         CheckComponentOwnership();
@@ -287,6 +291,51 @@ public:
     }
 
 private:
+    static void CheckTime()
+    {
+        Time::Initialize();
+        TestRunner::Require(Time::GetDeltaTime() == 0.0f && Time::GetTime() == 0.0, "Initialize starts time at zero");
+        Time::Advance(0.25f);
+        Time::Advance(0.5f);
+        TestRunner::Require(Time::GetDeltaTime() == 0.5f && Time::GetTime() == 0.75, "Explicit steps set delta and accumulate time");
+        Time::Advance(0.0f);
+        TestRunner::Require(Time::GetDeltaTime() == 0.0f && Time::GetTime() == 0.75, "A zero step pauses elapsed time");
+        Time::Advance(0.125f);
+        for (const float invalid : { -1.0f, std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
+        {
+            TestRunner::RequireThrows([&] { Time::Advance(invalid); }, "Invalid time steps are rejected");
+            TestRunner::Require(Time::GetDeltaTime() == 0.125f && Time::GetTime() == 0.875, "Rejected steps leave time unchanged");
+        }
+        Time::Initialize();
+        TestRunner::Require(Time::GetDeltaTime() == 0.0f && Time::GetTime() == 0.0, "Initialize clears a running clock");
+        Time::Advance(0.25f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const auto beforePause = std::chrono::steady_clock::now();
+        Time::Update(true);
+        TestRunner::Require(Time::GetDeltaTime() == 0.0f && Time::GetTime() == 0.25, "Real-time pause excludes the preceding interval and preserves elapsed game time");
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        Time::Update();
+        const auto afterResume = std::chrono::steady_clock::now();
+        const auto resumeWindow = std::chrono::duration<double>(afterResume - beforePause).count();
+        TestRunner::Require(Time::GetDeltaTime() > 0.0f && Time::GetDeltaTime() <= resumeWindow && Time::GetTime() == 0.25 + static_cast<double>(Time::GetDeltaTime()),
+                            "Resuming uses the refreshed pause baseline");
+        const double resumedTime = Time::GetTime();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const auto beforeStep = std::chrono::steady_clock::now();
+        Time::Advance(0.25f);
+        Time::Update();
+        const auto afterStep = std::chrono::steady_clock::now();
+        const auto stepWindow = std::chrono::duration<double>(afterStep - beforeStep).count();
+        TestRunner::Require(Time::GetDeltaTime() >= 0.0f && Time::GetDeltaTime() <= stepWindow && Time::GetTime() >= resumedTime + 0.25, "Explicit steps refresh the real-time baseline");
+        {
+            World first;
+            TestRunner::Require(Time::GetDeltaTime() == 0.0f && Time::GetTime() == 0.0, "World construction resets time");
+            Time::Advance(0.5f);
+        }
+        World replacement;
+        TestRunner::Require(Time::GetDeltaTime() == 0.0f && Time::GetTime() == 0.0, "A replacement World resets time again");
+    }
+
     static void CheckWorldOwnership()
     {
         static_assert(!std::is_copy_constructible_v<World> && !std::is_move_constructible_v<World>);
@@ -299,13 +348,16 @@ private:
             const auto entity = scene.CreateEntity("Owned");
             TestRunner::Require(&scene.GetWorld() == &world && &std::as_const(world).GetScene() == &scene && &std::as_const(scene).GetWorld() == &world,
                                 "Scene and World retain the same owner through const and mutable access");
+            Time::Advance(0.5f);
             TestRunner::RequireThrows([] { World duplicate; }, "A second live World is rejected");
+            TestRunner::Require(Time::GetDeltaTime() == 0.5f && Time::GetTime() == 0.5, "Rejected World construction preserves the active clock");
             TestRunner::RequireThrows([] { World duplicate; }, "Failed construction does not release the existing World guard");
             probe.action = [&](World& owner, std::string_view)
             { TestRunner::Require(&owner == &world && &owner.GetScene() == &scene && entity.IsValid(), "Every system callback receives its World while scene data remains alive"); };
             auto& system = world.AddSystem<ProbeSystem<0>>(SystemPhase::Update, probe);
             TestRunner::Require(world.GetSystem<ProbeSystem<0>>() == &system, "World publishes its registered system");
-            world.Update(0.0f);
+            Time::Advance(0.0f);
+            world.Update();
             world.Shutdown();
             TestRunner::Require(!entity.IsValid() && &world.GetScene() == &scene && world.GetSystem<ProbeSystem<0>>() == nullptr,
                                 "Shutdown clears systems and entities while preserving Scene storage");
@@ -392,7 +444,8 @@ private:
         TestRunner::RequireThrows([&] { entity.SetName("Rejected"); }, "Pending entities reject renaming");
         TestRunner::Require(entity.GetName() == "Renamed", "Rejected renaming preserves the name");
         TestRunner::RequireThrows([&] { entity.AddComponent<Transform>(); }, "Pending entities reject structural additions");
-        sceneWorld.Update(0.0f);
+        Time::Advance(0.0f);
+        sceneWorld.Update();
         TestRunner::Require(survivor.GetName() == "Survivor" && !survivor.IsActiveSelf() && !survivor.IsDestroyRequested(),
                             "Cleanup preserves another entity's name and state when storage is rearranged");
         survivor.SetName("Inactive survivor");
@@ -484,10 +537,12 @@ private:
             TestRunner::Require(group.get<Transform>(handle).GetEntity() == entity && group.get<MeshRenderer>(handle).GetEntity() == entity,
                                 "Sorting and owning-group rearrangement keep each component with its owner");
         }
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         scene.DestroyEntity(second);
         TestRunner::Require(script.GetEntity().IsDestroyRequested(), "Component owner handles expose pending entity destruction");
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         TestRunner::Require(!second.IsValid() && first.GetComponent<Transform>().GetEntity() == first && third.GetComponent<MeshRenderer>().GetEntity() == third,
                             "Entity cleanup preserves remaining component owners");
         const auto owner = third.GetComponent<MeshRenderer>().GetEntity();
@@ -523,9 +578,11 @@ private:
         scene.GetRegistry().remove<MetadataComponent>(second.GetHandle());
         TestRunner::Require(secondProbe.valid && secondProbe.releases == 1, "Registry removal keeps inline metadata alive through the component destructor");
         second.AddComponent<MetadataComponent>(secondProbe);
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         second.RemoveScript<MetadataScript>();
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         TestRunner::Require(scriptProbe.valid && scriptProbe.releases == 1, "Script metadata remains available through the derived destructor");
         second.AddScript<MetadataScript>(scriptProbe);
         world.Shutdown();
@@ -542,7 +599,8 @@ private:
         auto third = scene.CreateEntity();
         auto& source = first.AddComponent<Transform>();
         source.position = { 1.0f, 2.0f, 3.0f };
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         const auto snapshot = source;
         TestRunner::Require(!snapshot.GetEntity().IsValid() && snapshot.position == source.position && snapshot.localToWorld == source.localToWorld && snapshot.dirty == source.dirty,
                             "Copy construction copies all non-metadata fields into a detached component");
@@ -559,9 +617,11 @@ private:
         auto& sourceScript = first.AddScript<CopyScript>();
         sourceScript.values = { "Original" };
         auto& targetScript = second.AddScript<CopyScript>();
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         targetScript.SetEnabled(false);
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         sourceScript.SetEnabled(false);
         const auto scriptSnapshot = sourceScript;
         sourceScript.SetEnabled(true);
@@ -573,19 +633,23 @@ private:
         const auto updates = targetScript.updateCount;
         TestRunner::Require(targetScript.GetEntity() == second && !targetScript.IsEnabled() && targetScript.values == sourceScript.values,
                             "Script assignment preserves the destination owner and disabled state");
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         TestRunner::Require(targetScript.updateCount == updates, "Assigning business data does not re-enable a script");
         targetScript.SetEnabled(true);
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         TestRunner::Require(targetScript.createCount == 1 && targetScript.startCount == 1, "Assigning script data preserves completed lifecycle stages");
         auto& clonedScript = third.AddScript<CopyScript>(scriptSnapshot);
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         TestRunner::Require(clonedScript.GetEntity() == third && clonedScript.createCount == 2 && clonedScript.startCount == 2,
                             "A newly attached copy receives its own owner and initialization lifecycle");
         second.RemoveScript<CopyScript>();
         targetScript = sourceScript;
         TestRunner::Require(second.GetScript<CopyScript>() == nullptr, "Copy assignment cannot clear pending script destruction");
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
     }
 
     static void CheckLifecycle()
@@ -601,47 +665,57 @@ private:
         TestRunner::Require(entity.GetScript<ScriptComponent>() == nullptr, "Script lookup uses exact concrete types");
         TestRunner::RequireThrows([&] { entity.AddScript<ProbeScript<0>>(a); }, "Duplicate concrete script types are rejected");
         const int rejectedReleases = a.releases;
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "A.Update", "A.Late" }, "First lifecycle order is OnCreate, Enable, Start, Update, Late");
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.Update", "A.Late" }, "Initialization does not repeat");
         script.SetEnabled(false);
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.Disable" }, "Disabling produces one notification and no updates");
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(events.empty(), "Disabled script remains dormant");
         script.SetEnabled(true);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.Enable", "A.Update", "A.Late" }, "Re-enabling does not repeat Start");
         events.clear();
         script.SetEnabled(false);
         script.SetEnabled(true);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.Update", "A.Late" }, "Pre-boundary toggles coalesce into the final requested state");
         events.clear();
         entity.SetActive(false);
         entity.AddScript<ProbeScript<1>>(b);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "B.OnCreate", "A.Disable" }, "Inactive scripts receive OnCreate but not OnEnable or Start");
         events.clear();
         entity.SetActive(true);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.Enable", "B.Enable", "B.Start", "A.Update", "B.Update", "A.Late", "B.Late" }, "All enable notifications precede first Start");
         events.clear();
         entity.RemoveScript<ProbeScript<0>>();
         TestRunner::Require(!entity.HasScript<ProbeScript<0>>(), "Pending script removal is hidden immediately");
         TestRunner::RequireThrows([&] { entity.AddScript<ProbeScript<0>>(a); }, "Pending concrete type remains reserved until cleanup");
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "B.Update", "B.Late", "A.Disable", "A.Destroy" }, "Removal disables and destroys after the frame");
         TestRunner::Require(a.releases == rejectedReleases + 2, "Removed script and rejected replacement are released");
         auto& replacement = entity.AddScript<ProbeScript<0>>(a);
         TestRunner::Require(entity.GetScript<ProbeScript<0>>() == &replacement && replacement.GetEntity() == entity, "A removed script type can be attached again after cleanup");
         events.clear();
         scene.DestroyEntity(entity);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "B.Disable", "B.Destroy", "A.Destroy" }, "Destroy-before-OnCreate skips initialization but still delivers OnDestroy");
         TestRunner::Require(!entity.IsValid(), "Entity storage is removed after script destruction");
     }
@@ -682,11 +756,13 @@ private:
             }
         };
         auto* original = &entity.AddScript<ProbeScript<0>>(a);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "A.Update", "A.Late" }, "OnCreate, Start and Update additions do not join the current snapshot");
         TestRunner::Require(original == entity.GetScript<ProbeScript<0>>(), "Script instance address survives repeated container growth");
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(Count(events, "B.OnCreate") == 1 && Count(events, "C.OnCreate") == 1 && Count(events, "D.OnCreate") == 1 && Count(events, "M.OnCreate") == 20,
                             "New scripts initialize exactly once in the next snapshot");
         TestRunner::Require(Count(events, "A.Update") == 1 && Count(events, "M.Update") == 20, "Growing containers do not duplicate or skip existing script updates");
@@ -705,7 +781,8 @@ private:
                 TestRunner::Require(owner.IsValid() && owner.GetName() == "Renamed during Update", "Self removal preserves name access and nonstructural writes throughout the callback");
             }
         };
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(Count(events, "A.Update") == 1 && Count(events, "A.Late") == 0 && Count(events, "B.Update") == 0 && Count(events, "B.Late") == 0,
                             "Removing self and a later script suppresses subsequent callbacks");
         TestRunner::Require(Count(events, "A.Destroy") == 1 && Count(events, "B.Destroy") == 1 && !entity.HasScript<ProbeScript<0>>(), "Removed scripts are cleaned once");
@@ -723,9 +800,11 @@ private:
             auto entity = scene.CreateEntity();
             entity.AddScript<ProbeScript<0>>(a);
             auto& second = entity.AddScript<ProbeScript<1>>(b);
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             second.SetEnabled(false);
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             bool enable = true;
             a.action = [&](ScriptComponent&, const std::string_view event)
             {
@@ -736,10 +815,12 @@ private:
                 }
             };
             events.clear();
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             Expect(events, { "A.Update", "A.Late" }, "Mid-frame enabling cannot update before OnEnable is delivered");
             events.clear();
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             Expect(events, { "B.Enable", "A.Update", "B.Update", "A.Late", "B.Late" }, "Deferred enable notification precedes resumed updates");
             a.action = [&](ScriptComponent& script, const std::string_view event)
             {
@@ -749,10 +830,12 @@ private:
                 }
             };
             events.clear();
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             Expect(events, { "A.Update" }, "SetActive in one script immediately suppresses other scripts and LateUpdate");
             events.clear();
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             Expect(events, { "A.Disable", "B.Disable" }, "Entity deactivation produces one notification per enabled script");
             a.action = {};
             b.action = [](ScriptComponent& script, const std::string_view event)
@@ -764,10 +847,12 @@ private:
             };
             entity.SetActive(true);
             events.clear();
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             Expect(events, { "A.Enable", "B.Enable", "A.Update", "A.Late" }, "Disabling within OnEnable does not recursively notify or run the script");
             events.clear();
-            sceneWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sceneWorld.Update();
             Expect(events, { "B.Disable", "A.Update", "A.Late" }, "OnEnable-triggered disable is reconciled in the next batch");
             sceneWorld.Shutdown();
         }
@@ -786,10 +871,12 @@ private:
                 snapshotSecond.SetEnabled(false);
             }
         };
-        snapshotSceneWorld.Update(0.0f);
+        Time::Advance(0.0f);
+        snapshotSceneWorld.Update();
         Expect(events, { "A.OnCreate", "B.OnCreate", "A.Enable", "B.Enable", "A.Start", "A.Update", "A.Late" }, "Enable targets are captured before notification callbacks mutate requested state");
         events.clear();
-        snapshotSceneWorld.Update(0.0f);
+        Time::Advance(0.0f);
+        snapshotSceneWorld.Update();
         Expect(events, { "B.Disable", "A.Update", "A.Late" }, "Notification-induced state change is reconciled in the next finite batch");
         snapshotSceneWorld.Shutdown();
     }
@@ -816,7 +903,7 @@ private:
                 TestRunner::RequireThrows([&] { scene.CreateEntity(); }, "Direct creation during a callback is rejected");
                 TestRunner::RequireThrows([&] { owner.AddComponent<RotateSpeed>(); }, "Direct data insertion during a callback is rejected");
                 TestRunner::RequireThrows([&] { owner.RemoveComponent<Transform>(); }, "Direct data removal during a callback is rejected");
-                TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "World Update cannot reenter itself");
+                TestRunner::RequireThrows([&] { sceneWorld.Update(); }, "World Update cannot reenter itself");
                 scene.QueueStructuralChange(
                     [&, owner](Scene& target) mutable
                     {
@@ -829,13 +916,16 @@ private:
             }
         };
         entity.AddScript<ProbeScript<0>>(a);
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(!spawned.IsValid() && entity.HasComponent<Transform>(), "Queued changes do not partially publish during Update");
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(spawned.IsValid() && !entity.HasComponent<Transform>() && Count(events, "B.OnCreate") == 1, "Next commit publishes the new entity before lifecycle initialization");
         TestRunner::Require(nestedChanges == 0, "Commands queued during commit do not recursively drain");
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(nestedChanges == 1, "Nested structural request runs in the next batch");
         a.action = [&](ScriptComponent&, const std::string_view event)
         {
@@ -847,10 +937,12 @@ private:
             }
         };
         entity.RemoveScript<ProbeScript<0>>();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         TestRunner::Require(spawned.IsValid() && spawned.IsDestroyRequested() && b.releases == 0, "Deletion requested by cleanup waits for another finite cleanup batch");
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
         Expect(events, { "B.Disable", "B.Destroy" }, "Pending entity cannot update before the next cleanup");
         TestRunner::Require(!spawned.IsValid() && b.releases == 1, "Deferred cleanup request releases the entity exactly once");
     }
@@ -869,7 +961,8 @@ private:
             scripted.AddComponent<MeshRenderer>();
             scripted.AddScript<RotateSelf>();
             sampleWorld.AddSystem<RotateSystem>();
-            sampleWorld.Update(1.0f / 60.0f);
+            Time::Advance(1.0f / 60.0f);
+            sampleWorld.Update();
             const auto expected = glm::angleAxis(glm::radians(1.5f), glm::vec3(0.0f, 1.0f, 0.0f));
             TestRunner::Require(glm::length(data.GetComponent<Transform>().rotation - expected) < 0.00001f && glm::length(scripted.GetComponent<Transform>().rotation - expected) < 0.00001f,
                                 "Data/System and Script paths rotate independent entities by the same deltaTime");
@@ -877,16 +970,19 @@ private:
             TestRunner::Require(std::abs(data.GetComponent<Transform>().localToWorld[0][0] - std::cos(glm::radians(1.5f))) < 0.00001f, "TransformSystem publishes the derived matrix");
             data.SetActive(false);
             scripted.SetActive(false);
-            sampleWorld.Update(0.5f);
+            Time::Advance(0.5f);
+            sampleWorld.Update();
             TestRunner::Require(glm::length(data.GetComponent<Transform>().rotation - expected) < 0.00001f && glm::length(scripted.GetComponent<Transform>().rotation - expected) < 0.00001f,
                                 "Both gameplay paths respect Entity active state");
             data.RemoveComponent<Transform>();
             scripted.SetActive(true);
-            sampleWorld.Update(1.0f / 60.0f);
+            Time::Advance(1.0f / 60.0f);
+            sampleWorld.Update();
             const auto twice = glm::angleAxis(glm::radians(3.0f), glm::vec3(0.0f, 1.0f, 0.0f));
             TestRunner::Require(glm::length(scripted.GetComponent<Transform>().rotation - twice) < 0.00001f, "Script reacquires its Transform after another component's removal");
             scripted.RemoveComponent<Transform>();
-            sampleWorld.Update(0.1f);
+            Time::Advance(0.1f);
+            sampleWorld.Update();
             TestRunner::Require(scripted.HasScript<RotateSelf>(), "Script handles an absent optional Transform without a stale pointer");
             TestRunner::RequireThrows([&] { sampleWorld.AddSystem<RotateSystem>(); }, "Systems cannot be registered after the first Update");
         }
@@ -906,16 +1002,34 @@ private:
         sceneWorld.AddSystem<ProbeSystem<2>>(SystemPhase::LateUpdate, late);
         TestRunner::RequireThrows([&] { sceneWorld.AddSystem<ProbeSystem<0>>(SystemPhase::PreUpdate, pre); }, "Duplicate system types are rejected before OnCreate");
         const int rejectedReleases = pre.releases;
+        int snapshotReads = 0;
+        const auto checkSnapshot = [&]
+        {
+            ++snapshotReads;
+            TestRunner::Require(Time::GetDeltaTime() == 0.1f && Time::GetTime() == static_cast<double>(0.1f), "All frame phases see the same time snapshot");
+        };
+        pre.action = [&](World&, const std::string_view event)
+        {
+            if (event == "Update")
+            {
+                checkSnapshot();
+            }
+        };
         update.action = [&](World&, const std::string_view event)
         {
             if (event == "Update")
             {
+                checkSnapshot();
                 entity.GetComponent<Transform>().position.x = 3.0f;
                 entity.GetComponent<Transform>().dirty = true;
             }
         };
         script.action = [&](ScriptComponent& owner, const std::string_view event)
         {
+            if (event == "Update" || event == "Late")
+            {
+                checkSnapshot();
+            }
             if (event == "Late")
             {
                 TestRunner::Require(owner.GetEntity().GetComponent<Transform>().position.x == 3.0f, "Script LateUpdate sees user Update-system writes");
@@ -927,13 +1041,19 @@ private:
         };
         late.action = [&](World&, const std::string_view event)
         {
+            if (event == "Update")
+            {
+                checkSnapshot();
+            }
             if (event == "Destroy")
             {
                 TestRunner::Require(script.releases == 1 && entity.HasComponent<Transform>(), "Script instances release before system shutdown, while data remains");
             }
         };
         events.clear();
-        sceneWorld.Update(0.1f);
+        Time::Advance(0.1f);
+        sceneWorld.Update();
+        TestRunner::Require(snapshotReads == 5, "Both script stages and all system phases read the frame snapshot");
         Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "Pre.Update", "A.Update", "Update.Update", "A.Late", "Late.Update" }, "Fixed phases interleave scripts and user systems explicitly");
         TestRunner::Require(entity.GetComponent<Transform>().localToWorld[3][0] == 3.0f, "Derived transforms are ready after all LateUpdate phases");
         events.clear();
@@ -956,7 +1076,8 @@ private:
             auto removedEntity = scene.CreateEntity();
             removedEntity.AddScript<ProbeScript<0>>(removed);
             world.AddSystem<ProbeSystem<0>>(SystemPhase::LateUpdate, system);
-            world.Update(0.0f);
+            Time::Advance(0.0f);
+            world.Update();
             system.action = [&](World&, const std::string_view event)
             {
                 auto& transform = survivor.GetComponent<Transform>();
@@ -987,7 +1108,8 @@ private:
                 }
             };
             scene.DestroyEntity(removedEntity);
-            world.Update(0.0f);
+            Time::Advance(0.0f);
+            world.Update();
             TestRunner::Require(removed.releases == 1 && !removedEntity.IsValid(), "Finite cleanup releases the removed entity exactly once");
             if (shutdownDuringCleanup)
             {
@@ -999,7 +1121,8 @@ private:
                                     "Cleanup changes to a surviving Transform reach the same frame's derived matrix");
                 scene.DestroyEntity(survivor);
                 system.action = {};
-                world.Update(0.0f);
+                Time::Advance(0.0f);
+                world.Update();
                 TestRunner::Require(!survivor.IsValid(), "Entities without scripts are reclaimed when there are no script deletions");
                 world.Shutdown();
             }
@@ -1018,7 +1141,8 @@ private:
             auto& script = entity.AddScript<ProbeScript<0>>(probe);
             if (std::string_view(failure) == "Disable")
             {
-                sceneWorld.Update(0.0f);
+                Time::Advance(0.0f);
+                sceneWorld.Update();
                 script.SetEnabled(false);
             }
             probe.action = [failure](ScriptComponent&, const std::string_view event)
@@ -1028,11 +1152,11 @@ private:
                     throw std::runtime_error("Expected script failure");
                 }
             };
-            TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "Ordinary lifecycle callback failure propagates");
+            TestRunner::RequireThrows([&] { sceneWorld.Update(); }, "Ordinary lifecycle callback failure propagates");
             TestRunner::Require(sceneWorld.IsFaulted(), "Callback failure faults the World");
             TestRunner::Require(entity.GetName().empty(), "Faulted World keeps names readable before cleanup");
             TestRunner::RequireThrows([&] { entity.SetName("Rejected"); }, "Faulted World rejects renaming");
-            TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "Faulted World cannot retry a partially executed frame");
+            TestRunner::RequireThrows([&] { sceneWorld.Update(); }, "Faulted World cannot retry a partially executed frame");
             sceneWorld.Shutdown();
             sceneWorld.Shutdown();
             TestRunner::Require(sceneWorld.IsClosed() && probe.releases == 1 && Count(events, "A.Destroy") == 1, "Faulted World still destroys each script once");
@@ -1040,11 +1164,8 @@ private:
         {
             World sceneWorld;
             auto& scene = sceneWorld.GetScene();
-            TestRunner::RequireThrows([&] { sceneWorld.Update(-1.0f); }, "Negative deltaTime is rejected");
-            TestRunner::RequireThrows([&] { sceneWorld.Update(std::numeric_limits<float>::quiet_NaN()); }, "Non-finite deltaTime is rejected");
-            TestRunner::Require(!sceneWorld.IsFaulted(), "Invalid Update parameters do not fault an idle World");
             scene.QueueStructuralChange([](Scene&) { throw std::runtime_error("Expected structural failure"); });
-            TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "Structural callback failure propagates");
+            TestRunner::RequireThrows([&] { sceneWorld.Update(); }, "Structural callback failure propagates");
             TestRunner::Require(sceneWorld.IsFaulted(), "Failed structural batch cannot be resumed");
         }
         {
@@ -1058,7 +1179,8 @@ private:
             entity.AddScript<ProbeScript<0>>(a);
             entity.AddScript<ProbeScript<1>>(b);
             sceneWorld.AddSystem<ProbeSystem<0>>(SystemPhase::Update, system);
-            sceneWorld.Update(0.0f);
+            Time::Advance(0.0f);
+            sceneWorld.Update();
             a.action = [](ScriptComponent&, const std::string_view event)
             {
                 if (event == "Disable" || event == "Destroy")
@@ -1105,13 +1227,14 @@ private:
             };
             if (throwAfterRequest)
             {
-                TestRunner::RequireThrows([&] { sceneWorld.Update(0.0f); }, "Failure after requesting shutdown still propagates");
+                TestRunner::RequireThrows([&] { sceneWorld.Update(); }, "Failure after requesting shutdown still propagates");
                 TestRunner::Require(sceneWorld.IsFaulted() && !sceneWorld.IsClosed() && a.releases == 0, "Faulted callback leaves shutdown to the caller after unwinding");
                 sceneWorld.Shutdown();
             }
             else
             {
-                sceneWorld.Update(0.0f);
+                Time::Advance(0.0f);
+                sceneWorld.Update();
             }
             TestRunner::Require(sceneWorld.IsClosed() && a.releases == 1 && b.releases == 1 && Count(events, "B.Update") == 0 && Count(events, "A.Late") == 0,
                                 "Callback-requested shutdown stops further execution and releases each instance once");

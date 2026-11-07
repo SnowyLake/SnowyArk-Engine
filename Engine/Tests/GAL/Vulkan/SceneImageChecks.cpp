@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include <Editor/UI/EditorUI.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/GAL/GALCommandBuffer.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
@@ -47,7 +48,8 @@ void TestRunner::RunSceneImageChecks(Window& window, GALDevice& device, GALSwapC
         drawList->AddRectFilled({ 40, 20 }, { 120, 80 }, IM_COL32(255, 0, 0, 255));
         ui.EndFrame();
         bool outputCalled = false;
-        world.Update(0.0f);
+        Time::Advance(0.0f);
+        world.Update();
         renderPipeline.Render(
             device, *commands, swapChain, world.GetScene(), [&](GALCommandBuffer& overlay) { ui.GetRenderer()->Render(overlay); }, requested, std::nullopt,
             [&](const GALTexture& texture, const uint32_t outputSlot)

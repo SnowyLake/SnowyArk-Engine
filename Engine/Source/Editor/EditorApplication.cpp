@@ -1,7 +1,5 @@
 #include <Editor/EditorApplication.h>
 
-#include <chrono>
-
 #include <glm/vec3.hpp>
 
 #include <Editor/UI/EditorUI.h>
@@ -9,6 +7,7 @@
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
 #include <Runtime/Core/Path.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/Platform/Window.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Transform/Transform.h>
@@ -53,7 +52,7 @@ int EditorApplication::Run()
     }
 
     Log::Info("Editor ready.");
-    auto previousTime = std::chrono::steady_clock::now();
+    Time::Update(true);
     while (!window.ShouldClose() && !sceneEditor.IsCloseRequested())
     {
         const bool wasDrawable = window.HasDrawableExtent();
@@ -65,15 +64,12 @@ int EditorApplication::Run()
         {
             window.WaitEvents();
         }
-        const auto now = std::chrono::steady_clock::now();
-        const float deltaTime = wasDrawable && window.HasDrawableExtent() ? std::chrono::duration<float>(now - previousTime).count() : 0.0f;
-        previousTime = now;
+        Time::Update(!wasDrawable || !window.HasDrawableExtent());
         ui.BeginFrame();
         const auto sceneRect = sceneEditor.Draw(scene, ui.GetSceneTexture());
         ui.EndFrame();
-        application.Tick(
-            deltaTime, [&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); }, sceneRect, sceneEditor.GetRenderView(),
-            [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
+        application.Tick([&](GALCommandBuffer& commands) { ui.GetRenderer()->Render(commands); }, sceneRect, sceneEditor.GetRenderView(),
+                         [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
     }
 
     sceneEditor.ClearSelection();

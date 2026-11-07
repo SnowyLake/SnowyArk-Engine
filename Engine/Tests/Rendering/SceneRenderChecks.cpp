@@ -7,6 +7,7 @@
 #include <TestRunner.h>
 #include <glm/gtc/quaternion.hpp>
 
+#include <Runtime/Core/Time.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Rendering/RenderPipeline.h>
 #include <Runtime/Transform/Transform.h>
@@ -57,7 +58,8 @@ void TestRunner::RunSceneRenderChecks()
     pending.AddComponent<MeshRenderer>();
     scene.CreateEntity("Transform only").AddComponent<Transform>();
     scene.CreateEntity("Renderer only").AddComponent<MeshRenderer>();
-    sceneWorld.Update(0.0f);
+    Time::Advance(0.0f);
+    sceneWorld.Update();
     scene.DestroyEntity(pending);
     RenderPipeline::CollectModels(scene, models);
     const auto firstMatrix = first.GetComponent<Transform>().localToWorld;
@@ -68,7 +70,8 @@ void TestRunner::RunSceneRenderChecks()
 
     first.GetComponent<Transform>().position.x = 5.0f;
     first.GetComponent<Transform>().dirty = true;
-    sceneWorld.Update(0.0f);
+    Time::Advance(0.0f);
+    sceneWorld.Update();
     Require(std::ranges::find(models, firstMatrix) != models.end(), "Render snapshots own matrices across later Scene updates and storage changes");
     first.RemoveComponent<MeshRenderer>();
     RenderPipeline::CollectModels(scene, models);

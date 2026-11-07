@@ -64,14 +64,14 @@ bool Application::Initialize(Window& window)
     return true;
 }
 
-void Application::Tick(const float deltaTime, const std::function<void(GALCommandBuffer&)>& drawOverlay, const std::optional<Rect2D> sceneViewport, const std::optional<RenderView> renderView,
+void Application::Tick(const std::function<void(GALCommandBuffer&)>& drawOverlay, const std::optional<Rect2D> sceneViewport, const std::optional<RenderView> renderView,
                        const RenderPipeline::SceneOutput& sceneOutput)
 {
     if (m_World == nullptr || m_ShuttingDown)
     {
         return;
     }
-    m_World->Update(deltaTime);
+    m_World->Update();
     if (m_Window->GetWidth() == 0 || m_Window->GetHeight() == 0)
     {
         return;

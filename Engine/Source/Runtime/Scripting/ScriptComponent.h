@@ -55,11 +55,11 @@ public:
     {
     }
 
-    virtual void Update(float)
+    virtual void Update()
     {
     }
 
-    virtual void LateUpdate(float)
+    virtual void LateUpdate()
     {
     }
 

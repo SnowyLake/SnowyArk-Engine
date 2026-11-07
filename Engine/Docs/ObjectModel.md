@@ -135,7 +135,7 @@ EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除�
 | `RemoveScript` / `DestroyEntity` | 标记待销毁 | 标记待销毁, 立即阻止后续更新 | 标记, 后续清理批次处理 | 报错 |
 | `SetActive` / `SetEnabled` | 修改期望状态 | 修改期望状态, 不同步递归调用生命周期 | 可修改仍存活且未待销毁对象的期望状态 | 报错 |
 | `World::AddSystem` | 仅首帧前允许 | 报错 | 报错 | 报错 |
-| `World::Update` | 允许, `deltaTime` 以秒计, 须有限且非负 | 禁止重入 | 禁止重入 | 报错 |
+| `World::Update` | 允许, 由驱动提前推进 Time | 禁止重入 | 禁止重入 | 报错 |
 | `World::Shutdown` | 立即关闭, 可重复调用 | 请求关闭, 外层操作到安全边界后执行 | 请求关闭, 本批清理结束后执行 | 重复调用无操作 |
 
 结构提交操作可以直接创建实体, 增删数据组件和添加脚本, 新脚本在本次 `Update` 初始化. `System::OnCreate` 同样允许建立初始实体/组件和添加脚本, 这些脚本在随后首次 `Update` 初始化; 此回调中禁止递归注册系统或调用 `Update`.
@@ -166,7 +166,7 @@ ScriptSystem: 帧末删除清理
 
 `OnCreate` 成功后系统才加入 World 的系统列表并可由 `GetSystem` 查询. `OnCreate` 可以查询先前已注册的系统, 不能查询尚未发布的自身. 失败时该实例由 RAII 释放, 不调用它的 `OnDestroy`, `World` 进入 `Faulted`; 不承诺回滚它已经修改的场景数据. 已成功注册的系统仍会正常关闭.
 
-`World::Update` 不调用 `BeginFrame`, 不等待 GPU, 不依赖窗口是否可呈现. `Application` 先推进场景, 再尝试取得渲染帧; 只有每槽 GPU 数据更新发生在成功 `BeginFrame` 后. 暂停与回调时序见 [应用与帧流程](Architecture.md#应用与帧流程). 固定时间步, 物理阶段和任务并行尚未实现.
+`World::Update()` 不调用 `BeginFrame`, 不等待 GPU, 不依赖窗口是否可呈现. `System::Update(World&)`, `ScriptComponent::Update()` 和 `LateUpdate()` 通过 `Time::GetDeltaTime()` 读取步长, 不接收时间参数. `Application` 先推进场景, 再尝试取得渲染帧; 只有每槽 GPU 数据更新发生在成功 `BeginFrame` 后. 时间推进, 重置和暂停契约见 [应用与帧流程](Architecture.md#应用与帧流程). 固定时间步, 物理阶段和任务并行尚未实现.
 
 脚本快照和删除批次容器复用容量, 对象数量增加时可能扩容. 本批没有待删除脚本时跳过脚本容器的压缩扫描, 仍照常回收待删除实体并清空快照. Info 内嵌于组件, 不额外分配 metadata 或容器节点. 新脚本实例和排队操作仍按请求分配, 没有新增逐帧 GPU 等待或 GPU 资源重建. 当前未测量对象模型的性能上限.
 
@@ -182,7 +182,7 @@ ScriptSystem: 帧末删除清理
 
 ## 故障与场景关闭
 
-普通 `OnCreate`, `OnEnable`, `OnDisable`, `Start`, `Update`, `LateUpdate`, 用户 `System` 更新或结构提交抛异常时, `World` 标为 `Faulted` 并传播异常. 不继续执行该帧, 不允许再 `Update`, 不重试失败的生命周期. 调用方完成诊断后调用 `World::Shutdown`, World 析构也会执行该清理. 参数校验在进入 `Update` 前失败时不改变 `World` 状态.
+普通 `OnCreate`, `OnEnable`, `OnDisable`, `Start`, `Update`, `LateUpdate`, 用户 `System` 更新或结构提交抛异常时, `World` 标为 `Faulted` 并传播异常. 不继续执行该帧, 不允许再 `Update`, 不重试失败的生命周期. 调用方完成诊断后调用 `World::Shutdown`, World 析构也会执行该清理. 驱动推进 Time 时的步长校验失败不改变 `World` 状态.
 
 `World::Shutdown` 幂等且不抛异常. 回调内调用它只设置关闭请求, 立即阻止后续系统和脚本更新, 在外层 `Update` 正常返回前完成关闭. 若回调请求关闭后又抛异常, 仍按 `Faulted` 路径传播, 由调用方在栈展开后调用 `Shutdown`. `OnCreate` 内请求关闭时, 成功初始化的系统会先发布再关闭, `AddSystem` 报错, 不返回已释放对象的引用. 调用者仍须保证不会在回调中直接析构正在执行的 `World`.
 
@@ -200,7 +200,7 @@ ScriptSystem: 帧末删除清理
 
 ## 使用示例
 
-以下为 C++ 代码片段, 需要包含 `<glm/gtc/quaternion.hpp>`, `<Runtime/World/World.h>`, `<Runtime/Scripting/ScriptComponent.h>` 和 `<Runtime/Transform/Transform.h>`, 并放在 `SnowyArk` 命名空间内. 项目 include 路径与链接依赖由 `SnowyArk` target 提供.
+以下为 C++ 代码片段, 需要包含 `<glm/gtc/quaternion.hpp>`, `<Runtime/Core/Time.h>`, `<Runtime/World/World.h>`, `<Runtime/Scripting/ScriptComponent.h>` 和 `<Runtime/Transform/Transform.h>`, 并放在 `SnowyArk` 命名空间内. 项目 include 路径与链接依赖由 `SnowyArk` target 提供.
 
 先定义脚本类. 它只访问当前回调取得的 `Transform`, 不缓存跨结构修改的组件指针:
 
@@ -208,11 +208,11 @@ ScriptSystem: 帧末删除清理
 class RotateSelf : public ScriptComponent
 {
 public:
-    void Update(const float deltaTime) override
+    void Update() override
     {
         if (auto* transform = GetEntity().TryGetComponent<Transform>())
         {
-            transform->rotation *= glm::angleAxis(glm::radians(90.0f) * deltaTime, glm::vec3(0.0f, 1.0f, 0.0f));
+            transform->rotation *= glm::angleAxis(glm::radians(90.0f) * Time::GetDeltaTime(), glm::vec3(0.0f, 1.0f, 0.0f));
             transform->dirty = true;
         }
     }
@@ -227,7 +227,8 @@ auto& scene = world.GetScene();
 auto entity = scene.CreateEntity("Rotator");
 entity.AddComponent<Transform>();
 entity.AddScript<RotateSelf>();
-world.Update(1.0f / 60.0f);
+Time::Advance(1.0f / 60.0f);
+world.Update();
 world.Shutdown();
 ```
 

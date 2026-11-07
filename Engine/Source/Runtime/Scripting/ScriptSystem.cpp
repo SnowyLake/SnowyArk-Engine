@@ -73,26 +73,26 @@ void ScriptSystem::Prepare(World& world)
     }
 }
 
-void ScriptSystem::Update(World& world, const float deltaTime)
+void ScriptSystem::Update(World& world)
 {
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
         if (script.m_ScriptInfo.startCalled && CanRun(world, script))
         {
-            script.Update(deltaTime);
+            script.Update();
         }
     }
 }
 
-void ScriptSystem::LateUpdate(World& world, const float deltaTime)
+void ScriptSystem::LateUpdate(World& world)
 {
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
         if (script.m_ScriptInfo.startCalled && CanRun(world, script))
         {
-            script.LateUpdate(deltaTime);
+            script.LateUpdate();
         }
     }
 }

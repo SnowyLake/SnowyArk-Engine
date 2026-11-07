@@ -1,11 +1,11 @@
 #include <Runtime/World/World.h>
 
-#include <cmath>
 #include <memory>
 #include <typeindex>
 #include <utility>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/Transform/TransformSystem.h>
 
 namespace SnowyArk
@@ -21,6 +21,7 @@ World::World()
         Log::Fatal("Only one World may exist at a time.");
     }
     s_HasInstance = true;
+    Time::Initialize();
 }
 
 World::~World() noexcept
@@ -29,12 +30,12 @@ World::~World() noexcept
     s_HasInstance = false;
 }
 
-void World::Update(const float deltaTime)
+void World::Update()
 {
     RequireMutable();
-    if (m_Phase != Phase::Idle || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+    if (m_Phase != Phase::Idle)
     {
-        Log::Fatal("World::Update requires an idle World and a finite, nonnegative deltaTime.");
+        Log::Fatal("World::Update requires an idle World.");
     }
     m_HasUpdated = true;
     try
@@ -45,11 +46,11 @@ void World::Update(const float deltaTime)
         if (CanExecute())
         {
             m_ScriptSystem.Prepare(*this);
-            UpdateSystems(SystemPhase::PreUpdate, deltaTime);
-            m_ScriptSystem.Update(*this, deltaTime);
-            UpdateSystems(SystemPhase::Update, deltaTime);
-            m_ScriptSystem.LateUpdate(*this, deltaTime);
-            UpdateSystems(SystemPhase::LateUpdate, deltaTime);
+            UpdateSystems(SystemPhase::PreUpdate);
+            m_ScriptSystem.Update(*this);
+            UpdateSystems(SystemPhase::Update);
+            m_ScriptSystem.LateUpdate(*this);
+            UpdateSystems(SystemPhase::LateUpdate);
         }
         m_Phase = Phase::Cleanup;
         m_ScriptSystem.Cleanup(*this);
@@ -168,7 +169,7 @@ System& World::AddSystemInstance(std::unique_ptr<System> system, const std::type
     }
 }
 
-void World::UpdateSystems(const SystemPhase phase, const float deltaTime)
+void World::UpdateSystems(const SystemPhase phase)
 {
     for (const auto& entry : m_Systems)
     {
@@ -178,7 +179,7 @@ void World::UpdateSystems(const SystemPhase phase, const float deltaTime)
         }
         if (entry.phase == phase)
         {
-            entry.instance->Update(*this, deltaTime);
+            entry.instance->Update(*this);
         }
     }
 }

@@ -8,6 +8,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Time.h>
 #include <Runtime/GAL/GALDevice.h>
 #include <Runtime/GAL/GALSwapChain.h>
 #include <Runtime/GAL/Vulkan/VulkanCommandBuffer.h>
@@ -73,7 +74,8 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
                 transform.rotation = glm::angleAxis(glm::radians(static_cast<float>(epoch * 30 + rendered * 15 + index * 10)), glm::vec3(0.0f, 0.0f, 1.0f));
                 transform.dirty = true;
             }
-            sceneWorld.Update(1.0f / 60.0f);
+            Time::Advance(1.0f / 60.0f);
+            sceneWorld.Update();
             auto* commands = device.BeginFrame(swapChain);
             if (commands == nullptr)
             {
