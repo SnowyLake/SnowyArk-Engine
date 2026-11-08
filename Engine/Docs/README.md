@@ -8,6 +8,8 @@
 | --- | --- |
 | 了解当前能力, 模块边界, 应用生命周期和扩展方向 | [架构](Architecture.md) |
 | 使用 World, Scene, Entity, 数据组件和脚本, 核对生命周期, 修改时机与模型渲染 | [场景与对象模型](ObjectModel.md) |
+| 使用父子层级、局部/世界变换, 核对脚本即时查询、批量刷新和重挂限制 | [Transform](Transform.md) |
+| 复用有限值判断、四元数与欧拉角转换, 核对 GLM 类型和数学接口边界 | [数学接口与 GLM](Math.md) |
 | 配置环境, 构建, Rider, 依赖升级与 CMake 维护 | [构建与运行](Building.md) |
 | 使用或扩展 GPU 资源, 帧同步, 附件和绘制接口 | [GAL 契约](GAL.md) |
 | 修改模型, 图像, Shader 导入及 CPU/GPU 数据布局 | [资产与数据约定](Assets.md) |

@@ -22,5 +22,8 @@ public:
     void Orbit(glm::vec2 mouseDelta);
     void Pan(glm::vec2 mouseDelta, float viewportHeight);
     void Zoom(float wheelSteps);
+
+private:
+    glm::vec3 GetOffsetDirection() const;
 };
 }

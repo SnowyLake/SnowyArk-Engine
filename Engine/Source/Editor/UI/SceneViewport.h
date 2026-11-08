@@ -27,6 +27,7 @@ private:
     Operation m_Operation = Operation::Translate;
     int m_NavigationButton = -1;
     Entity m_GizmoEntity;
+    bool m_TranslateFailed = false;
 
 public:
     /// Selection must have been validated by the owning Scene for this frame. No component reference is retained.

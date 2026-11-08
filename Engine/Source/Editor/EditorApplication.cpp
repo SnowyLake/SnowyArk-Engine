@@ -42,12 +42,19 @@ int EditorApplication::Run()
     auto& scene = application.GetWorld().GetScene();
     SceneEditor sceneEditor;
     sceneEditor.LoadLayout(Path::ExecutableDirectory() / "Saved" / "EditorLayout.ini");
-    for (int index = 0; index < 3; ++index)
+    auto parent = scene.CreateEntity("Parent room");
+    parent.GetTransform().SetLocalScale(glm::vec3(0.55f));
+    parent.AddComponent<MeshRenderer>();
+    for (int index = 0; index < 2; ++index)
     {
-        auto entity = scene.CreateEntity(index == 1 ? "Center room" : (index == 0 ? "Left room" : "Right room"));
-        auto& transform = entity.AddComponent<Transform>();
-        transform.position = glm::vec3(-0.70710678f, 0.70710678f, 0.0f) * (static_cast<float>(index) - 1.0f) * 1.05f;
-        transform.scale = glm::vec3(index == 1 ? 0.55f : 0.45f);
+        auto entity = scene.CreateEntity(index == 0 ? "Left child" : "Right child");
+        auto& transform = entity.GetTransform();
+        transform.SetLocalPosition(glm::vec3(-0.70710678f, 0.70710678f, 0.0f) * (index == 0 ? -1.05f : 1.05f));
+        transform.SetLocalScale(glm::vec3(0.45f));
+        if (!transform.SetParent(parent))
+        {
+            Log::Fatal("Failed to parent the sample room.");
+        }
         entity.AddComponent<MeshRenderer>();
     }
 

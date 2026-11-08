@@ -5,7 +5,7 @@
 
 #include <Runtime/Scripting/ScriptComponent.h>
 #include <Runtime/Scripting/ScriptContainer.h>
-#include <Runtime/World/EntityInfo.h>
+#include <Runtime/World/Entity.h>
 #include <Runtime/World/Scene.h>
 #include <Runtime/World/World.h>
 
@@ -133,10 +133,7 @@ void ScriptSystem::Cleanup(World& world)
             std::erase_if(scripts, [](const auto& entry) { return entry.instance->m_ScriptInfo.onDestroyCalled; });
         }
     }
-    for (const auto handle : m_DestroyEntities)
-    {
-        scene.m_Registry.destroy(handle);
-    }
+    scene.DestroyEntities(m_DestroyEntities);
     m_FrameScripts.clear();
     m_DestroyScripts.clear();
     m_DestroyEntities.clear();

@@ -3,7 +3,6 @@
 #include <filesystem>
 #include <string>
 
-#include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
 #include <Editor/UI/EditorConsole.h>
@@ -26,7 +25,6 @@ private:
     Entity m_Selected;
     std::string m_Name;
     glm::vec3 m_RotationDegrees { 0.0f };
-    glm::quat m_ObservedRotation { 1.0f, 0.0f, 0.0f, 0.0f };
     bool m_NameEditing = false;
     bool m_RotationEditing = false;
     EditorConsole m_Console;
@@ -69,6 +67,5 @@ private:
     bool DrawAddComponentEntry(const char* name);
 
     static bool DrawVector3(const char* label, glm::vec3& value, float speed, float resetValue = 0.0f);
-    static bool IsFinite(const glm::vec3& value);
 };
 }

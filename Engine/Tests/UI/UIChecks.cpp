@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string_view>
@@ -40,7 +41,7 @@ void TestRunner::RunUIChecks(Window& window, GALDevice& device, GALSwapChain& sw
     World sceneWorld;
     auto& scene = sceneWorld.GetScene();
     auto model = scene.CreateEntity("UI model");
-    model.AddComponent<Transform>();
+
     model.AddComponent<MeshRenderer>();
     sceneEditor.Select(model);
     for (uint32_t attempt = 0; attempt < 40 && rendered < 12; ++attempt)
@@ -119,8 +120,9 @@ void TestRunner::RunApplicationUIChecks(Window& window)
         {
             m_Elapsed += Time::GetDeltaTime();
             auto& transform = GetEntity().GetComponent<Transform>();
-            transform.position.x = m_Elapsed;
-            transform.dirty = true;
+            auto position = transform.GetLocalPosition();
+            position.x = m_Elapsed;
+            transform.SetLocalPosition(position);
         }
 
         void OnDestroy() override
@@ -146,15 +148,15 @@ void TestRunner::RunApplicationUIChecks(Window& window)
     Require(!application.Initialize(window), "Repeated runtime initialization preserves the device");
     auto& scene = application.GetWorld().GetScene();
     auto model = scene.CreateEntity("Moving model");
-    model.AddComponent<Transform>();
+
     model.AddComponent<MeshRenderer>();
     model.AddScript<MoveModel>(application, elapsed, destroyed);
     auto peer = scene.CreateEntity("Peer model");
-    peer.AddComponent<Transform>().position = { -1.0f, 0.0f, 0.0f };
+    peer.GetTransform().SetLocalPosition({ -1.0f, 0.0f, 0.0f });
     peer.AddComponent<MeshRenderer>();
     Time::Advance(0.25f);
     application.Tick();
-    Require(elapsed == 0.25f && model.GetComponent<Transform>().localToWorld[3][0] == 0.25f, "Application advances scripts and derived transforms before rendering");
+    Require(elapsed == 0.25f && model.GetComponent<Transform>().GetLocalToWorld()[3][0] == 0.25f, "Application advances scripts before rendering their transforms");
     Require(ImGui::GetCurrentContext() == nullptr, "Runtime renders without an editor UI");
     bool callbackThrew = false;
     try
@@ -177,22 +179,22 @@ void TestRunner::RunApplicationUIChecks(Window& window)
             float rotationDegrees = static_cast<float>(prepared) * 90.0f;
             sceneRect = sceneEditor.Draw(scene, ui.GetSceneTexture());
             auto& transform = model.GetComponent<Transform>();
-            transform.rotation = glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f));
-            transform.dirty = true;
+            transform.SetLocalRotation(glm::angleAxis(glm::radians(rotationDegrees), glm::vec3(0.0f, 0.0f, 1.0f)));
             ui.EndFrame();
             ++prepared;
         };
         const auto overlay = [&](GALCommandBuffer& commands)
         {
             ui.GetRenderer()->Render(commands);
-            Require(!model.GetComponent<Transform>().dirty, "UI changes are resolved by TransformSystem before drawing the current frame");
+            Require(std::abs(model.GetComponent<Transform>().GetLocalToWorld()[0][0] - std::cos(glm::radians(static_cast<float>(prepared - 1) * 90.0f))) < 0.0001f,
+                    "Drawing reads the matrix after UI changes");
             ++drawn;
         };
         application.GetSwapChain().Resize(0, 0);
         prepare();
         Time::Advance(0.5f);
         application.Tick(overlay, sceneRect, sceneEditor.GetRenderView(), [&](const GALTexture& texture, const uint32_t slot) { ui.UpdateSceneTexture(texture, slot); });
-        Require(prepared == 1 && drawn == 0 && elapsed == 0.75f && model.GetComponent<Transform>().localToWorld[3][0] == 0.75f,
+        Require(prepared == 1 && drawn == 0 && elapsed == 0.75f && model.GetComponent<Transform>().GetLocalToWorld()[3][0] == 0.75f,
                 "Skipped acquisition still runs input and Scene simulation, but does not render UI");
         application.GetSwapChain().Resize(window.GetWidth(), window.GetHeight());
         for (uint32_t attempt = 0; attempt < 16 && drawn < 4; ++attempt)

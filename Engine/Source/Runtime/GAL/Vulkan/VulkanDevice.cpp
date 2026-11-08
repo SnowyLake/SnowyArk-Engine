@@ -1,7 +1,6 @@
 #include <Runtime/GAL/Vulkan/VulkanDevice.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -15,6 +14,7 @@
 #include <vector>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 #include <Runtime/GAL/CleanupWait.h>
 #include <Runtime/GAL/FrameBegin.h>
 #include <Runtime/GAL/GALBuffer.h>
@@ -445,7 +445,7 @@ std::unique_ptr<GALSampler> VulkanDevice::CreateSampler(const SamplerDesc& desc)
 {
     if ((desc.minFilter != Filter::Nearest && desc.minFilter != Filter::Linear) || (desc.magFilter != Filter::Nearest && desc.magFilter != Filter::Linear) ||
         (desc.addressU != SamplerAddressMode::Repeat && desc.addressU != SamplerAddressMode::ClampToEdge) ||
-        (desc.addressV != SamplerAddressMode::Repeat && desc.addressV != SamplerAddressMode::ClampToEdge) || !std::isfinite(desc.maxAnisotropy) || desc.maxAnisotropy < 1.0f)
+        (desc.addressV != SamplerAddressMode::Repeat && desc.addressV != SamplerAddressMode::ClampToEdge) || !Math::IsFinite(desc.maxAnisotropy) || desc.maxAnisotropy < 1.0f)
     {
         Log::Fatal("Invalid sampler filter, address mode or anisotropy.");
     }

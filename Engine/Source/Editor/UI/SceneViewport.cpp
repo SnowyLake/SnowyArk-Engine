@@ -10,6 +10,8 @@
 // ImGuizmo requires ImGui types to be declared first.
 #include <ImGuizmo.h>
 
+#include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 #include <Runtime/Transform/Transform.h>
 
 namespace SnowyArk
@@ -20,6 +22,8 @@ Rect2D SceneViewport::Draw(const Entity selected, ImTextureData* sceneTexture)
     if (m_GizmoEntity != selected || (ImGuizmo::IsUsing() && !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
     {
         ImGuizmo::Enable(false);
+        if (m_GizmoEntity != selected)
+            m_TranslateFailed = false;
         m_GizmoEntity = selected;
     }
     DrawToolbar();
@@ -53,11 +57,8 @@ Rect2D SceneViewport::Draw(const Entity selected, ImTextureData* sceneTexture)
     m_RenderView = m_Camera.GetRenderView({ rect.width, rect.height });
     if (selected.GetHandle() != entt::null)
     {
-        if (auto* transform = selected.TryGetComponent<Transform>())
-        {
-            DrawGizmo(*transform, hovered, imagePosition.x, imagePosition.y, imageSize.x, imageSize.y);
-            return rect;
-        }
+        DrawGizmo(selected.GetTransform(), hovered, imagePosition.x, imagePosition.y, imageSize.x, imageSize.y);
+        return rect;
     }
     ImGuizmo::Enable(false);
     return rect;
@@ -161,17 +162,17 @@ void SceneViewport::DrawGizmo(Transform& transform, const bool hovered, const fl
         ImGuizmo::Enable(false);
         return;
     }
-    if (m_Operation == Operation::Scale && (transform.scale.x == 0.0f || transform.scale.y == 0.0f || transform.scale.z == 0.0f))
+    if (m_Operation == Operation::Scale && (transform.GetLocalScale().x == 0.0f || transform.GetLocalScale().y == 0.0f || transform.GetLocalScale().z == 0.0f))
     {
         ImGuizmo::Enable(false);
         ImGui::GetWindowDrawList()->AddText(ImVec2(x + 8.0f, y + 8.0f), ImGui::GetColorU32(ImGuiCol_Text), "Set zero scale axes in Inspector before using Scale.");
         return;
     }
     // Use a nonsingular rotation basis; translation/rotation never decompose or overwrite signed scale.
-    auto matrix = glm::translate(glm::mat4(1.0f), transform.position) * glm::mat4_cast(transform.rotation);
+    auto matrix = glm::translate(glm::mat4(1.0f), transform.GetWorldPosition()) * glm::mat4_cast(transform.GetWorldRotation());
     if (m_Operation == Operation::Scale)
     {
-        matrix = glm::scale(matrix, glm::abs(transform.scale));
+        matrix = glm::scale(matrix, glm::abs(transform.GetLocalScale()));
     }
     const auto operation = m_Operation == Operation::Translate ? ImGuizmo::TRANSLATE : (m_Operation == Operation::Rotate ? ImGuizmo::ROTATE : ImGuizmo::SCALE);
     const float snapValue = m_Operation == Operation::Rotate ? 45.0f : 0.5f;
@@ -183,33 +184,34 @@ void SceneViewport::DrawGizmo(Transform& transform, const bool hovered, const fl
     ImGui::GetWindowDrawList()->PushClipRect(ImVec2(x, y), ImVec2(x + width, y + height), true);
     if (ImGuizmo::Manipulate(glm::value_ptr(m_RenderView.view), glm::value_ptr(m_RenderView.projection), operation, ImGuizmo::LOCAL, glm::value_ptr(matrix), nullptr, io.KeyCtrl ? snap : nullptr))
     {
-        ApplyGizmo(transform, m_Operation, matrix);
+        const bool applied = ApplyGizmo(transform, m_Operation, matrix);
+        if (m_Operation == Operation::Translate)
+        {
+            if (!applied && !m_TranslateFailed)
+                Log::Warning("Cannot move entity: the transform is invalid or the parent cannot be inverted.");
+            m_TranslateFailed = !applied;
+        }
     }
+    if (m_Operation == Operation::Translate && m_TranslateFailed)
+        ImGui::GetWindowDrawList()->AddText(ImVec2(x + 8.0f, y + 8.0f), ImGui::GetColorU32(ImGuiCol_Text), "Cannot move: invalid transform or parent cannot be inverted.");
     ImGui::GetWindowDrawList()->PopClipRect();
 }
 
 bool SceneViewport::ApplyGizmo(Transform& transform, const Operation operation, const glm::mat4& matrix)
 {
-    for (int column = 0; column < 4; ++column)
-    {
-        for (int row = 0; row < 4; ++row)
-        {
-            if (!std::isfinite(matrix[column][row]))
-                return false;
-        }
-    }
+    if (!Math::IsFinite(matrix))
+        return false;
     switch (operation)
     {
     case Operation::Translate:
-        transform.position = glm::vec3(matrix[3]);
-        break;
+        return transform.SetWorldPosition(glm::vec3(matrix[3]));
     case Operation::Rotate:
     {
         auto rotation = glm::quat_cast(glm::mat3(matrix));
-        if (!std::isfinite(glm::dot(rotation, rotation)) || glm::dot(rotation, rotation) <= 0.0f)
+        if (!Math::IsFinite(glm::dot(rotation, rotation)) || glm::dot(rotation, rotation) <= 0.0f)
             return false;
         rotation = glm::normalize(rotation);
-        transform.rotation = glm::dot(rotation, transform.rotation) < 0.0f ? -rotation : rotation;
+        transform.SetWorldRotation(glm::dot(rotation, transform.GetWorldRotation()) < 0.0f ? -rotation : rotation);
         break;
     }
     case Operation::Scale:
@@ -217,17 +219,16 @@ bool SceneViewport::ApplyGizmo(Transform& transform, const Operation operation, 
         glm::vec3 scale;
         for (int axis = 0; axis < 3; ++axis)
         {
-            scale[axis] = std::copysign(glm::length(glm::vec3(matrix[axis])), transform.scale[axis]);
-            if (!std::isfinite(scale[axis]))
-                return false;
+            scale[axis] = std::copysign(glm::length(glm::vec3(matrix[axis])), transform.GetLocalScale()[axis]);
         }
-        transform.scale = scale;
+        if (!Math::IsFinite(scale))
+            return false;
+        transform.SetLocalScale(scale);
         break;
     }
     case Operation::Select:
         return false;
     }
-    transform.dirty = true;
     return true;
 }
 }

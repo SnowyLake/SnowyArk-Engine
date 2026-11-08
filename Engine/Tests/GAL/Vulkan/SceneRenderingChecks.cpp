@@ -45,14 +45,13 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
     for (size_t index = 0; index < models.size(); ++index)
     {
         auto entity = scene.CreateEntity("Rendered model");
-        auto& transform = entity.AddComponent<Transform>();
-        transform.position = screenRight * (static_cast<float>(index) - 1.0f) * 1.1f;
-        transform.scale = glm::vec3(0.3f);
+        auto& transform = entity.GetTransform();
+        transform.SetLocalPosition(screenRight * (static_cast<float>(index) - 1.0f) * 1.1f);
+        transform.SetLocalScale(glm::vec3(0.3f));
         entity.AddComponent<MeshRenderer>();
         models[index] = entity;
     }
-    scene.CreateEntity("Not renderable").AddComponent<Transform>();
-    scene.CreateEntity("No transform").AddComponent<MeshRenderer>();
+    scene.CreateEntity("Not renderable");
 
     for (uint32_t epoch = 0; epoch < activeMasks.size(); ++epoch)
     {
@@ -62,7 +61,7 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
         }
         if (epoch == 6)
         {
-            models[0].GetComponent<Transform>().position = screenRight * 1.1f;
+            models[0].GetComponent<Transform>().SetLocalPosition(screenRight * 1.1f);
         }
         std::vector<uint32_t> visits(device.GetFrameCount());
         uint32_t rendered = 0;
@@ -71,8 +70,7 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
             for (size_t index = 0; index < models.size(); ++index)
             {
                 auto& transform = models[index].GetComponent<Transform>();
-                transform.rotation = glm::angleAxis(glm::radians(static_cast<float>(epoch * 30 + rendered * 15 + index * 10)), glm::vec3(0.0f, 0.0f, 1.0f));
-                transform.dirty = true;
+                transform.SetLocalRotation(glm::angleAxis(glm::radians(static_cast<float>(epoch * 30 + rendered * 15 + index * 10)), glm::vec3(0.0f, 0.0f, 1.0f)));
             }
             Time::Advance(1.0f / 60.0f);
             sceneWorld.Update();
@@ -84,7 +82,7 @@ void TestRunner::RunSceneRenderingChecks(GALDevice& device, GALSwapChain& swapCh
             if (epoch == 5 && rendered == 0)
             {
                 auto pending = scene.CreateEntity("Pending render exclusion");
-                pending.AddComponent<Transform>();
+
                 pending.AddComponent<MeshRenderer>();
                 scene.DestroyEntity(pending);
             }

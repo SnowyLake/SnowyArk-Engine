@@ -15,7 +15,7 @@
 
 ## 范围与职责
 
-本文面向编写场景, 脚本和系统的开发者. 对象核心位于 [Runtime/World](../Source/Runtime/World/), 脚本机制位于 [Runtime/Scripting](../Source/Runtime/Scripting/), 空间变换位于 [Runtime/Transform](../Source/Runtime/Transform/). 实体和数据组件使用 EnTT 保存, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统和 `ScriptSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 这三部分只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
+本文面向编写场景, 脚本和系统的开发者. 对象核心位于 [Runtime/World](../Source/Runtime/World/), 脚本机制位于 [Runtime/Scripting](../Source/Runtime/Scripting/), 空间变换位于 [Runtime/Transform](../Source/Runtime/Transform/). 实体和数据组件使用 EnTT 保存, 版本固定在 [依赖清单](../vcpkg.json). `World` 拥有唯一 `Scene`, 用户系统, `ScriptSystem` 和 `TransformSystem`, 统一推进帧阶段. `Scene` 保存 EnTT registry, 实体和结构修改队列; `Entity` 提供对象门面, `ScriptSystem` 驱动对象脚本, World 直接管理用户系统的注册, 执行和关闭. 这三部分只处理 CPU 数据, 不依赖窗口, GAL 或 Editor.
 
 当前实现支持单线程 World 更新, 实体名称属性, 数据组件查询, 脚本生命周期, 对象启停, 延迟销毁, 结构修改提交和无异常关闭. `Transform`, `MeshRenderer` 和 `ScriptComponent` 继承公共基类 `Component`, 通过 `GetEntity()` 取得所属实体. `Application` 与 `RenderPipeline` 已接入场景更新和多个模型显示; [编辑器 UI](Architecture.md#编辑器-ui) 通过现有接口编辑对象和组件. 场景文件与网格/材质资产引用尚未实现. 整体状态见 [当前范围](Architecture.md#当前范围).
 
@@ -31,7 +31,8 @@
 | [ScriptComponent](../Source/Runtime/Scripting/ScriptComponent.h) | 提供对象局部行为和生命周期回调; 不自行注册全局更新 |
 | `ScriptContainer` | `Scene` 私有维护的 registry 组件, 独占脚本实例 |
 | `ScriptSystem` | 脚本快照, 初始化, 启停通知, 更新和销毁 |
-| `TransformSystem` | 无状态地处理 Scene, 在删除清理后根据标脏的局部 TRS 重建矩阵 |
+| [Transform](../Source/Runtime/Transform/Transform.h) | 每个实体必备的空间组件, 提供 Local/World 接口与父子关系门面 |
+| [TransformSystem](../Source/Runtime/Transform/TransformSystem.h) | 传播世界缓存失效, 按父先子后顺序更新; 同时服务即时查询与帧末批量更新 |
 
 数据组件是批处理路径, 脚本是对象局部逻辑的使用入口. 两者共享 `Scene` 数据, 由 `World` 统一调度. 脚本仍使用独立分配和虚函数调用, 不承诺与紧凑数据遍历相同的性能.
 
@@ -39,7 +40,7 @@
 
 ## 对象与组件
 
-`CreateEntity(name)` 创建实体并复制名称, 省略名称时使用空字符串. Scene 为每个实体建立一份内部 [EntityInfo](../Source/Runtime/World/EntityInfo.h) 结构体, 以私有字段保存名称, 自身启用状态和待销毁状态; 脚本实例仍由独立的 `ScriptContainer` 保存. `Transform` 按需添加, 非空间对象不必拥有它. `Entity` 是可复制句柄, 不持有名称, 组件或脚本数组, 也不拥有 `Update`.
+`CreateEntity(name)` 创建实体并复制名称, 省略名称时使用空字符串. Scene 为每个实体建立一份内部 [EntityInfo](../Source/Runtime/World/Entity.h) 结构体, 以私有字段保存名称, 自身启用状态, 待销毁状态和父子关系; 脚本实例仍由独立的 `ScriptContainer` 保存. 每个实体默认拥有唯一的 `Transform`, 通过 `GetTransform()` 访问, 不能移除或重复添加. `Entity` 是可复制句柄, 不持有名称, 组件或脚本数组, 也不拥有 `Update`.
 
 名称通过 `Entity::GetName()` 和 `SetName(std::string_view)` 访问, 复制的句柄共享同一份名称. `GetName` 返回只读 `std::string_view`; `SetName` 复制输入, 允许空字符串, 不要求名称唯一. 改名是数据修改, 可在正常更新回调中直接执行, 无须排队提交. 默认或失效句柄读写名称都会报错; 已请求销毁的实体在实际清理前可读取名称, 但不能改名. World 已请求关闭, 正在关闭, 已关闭或故障时拒绝改名; 关闭或故障清理前, 仍存活的实体名称可读.
 
@@ -62,17 +63,17 @@
 
 直接构造的组件尚未绑定实体, `GetEntity()` 返回默认的无效句柄. `AddComponent<T>()` 返回前为继承 `Component` 的数据组件绑定所属实体; 脚本在 `AddScript<T>()` 返回前绑定, 构造函数内还不能访问所属实体. `Component` 不延长实体或 Scene 的寿命, 也不支持经 `Component*` 删除对象.
 
-组件支持普通复制构造和复制赋值. 复制构造会将实体归属重置为未绑定, 脚本生命周期标志重置为默认值, 启用状态默认为 true. 复制赋值保留目标全部 Info, 包括实体归属, 启用状态和已经发生的生命周期. Info 外的字段全部按各自类型的复制语义处理, 包括 Transform 的 `localToWorld` 和 `dirty`; 不隐式排除缓存或选择深拷贝. 将副本传给 `AddComponent<T>` / `AddScript<T>` 后, 挂载流程为新实例绑定实体归属.
+组件支持普通复制构造和复制赋值. 复制构造会将实体归属重置为未绑定, 脚本生命周期标志重置为默认值, 启用状态默认为 true. 复制赋值保留目标全部 Info, 包括实体归属, 启用状态和已经发生的生命周期. 业务数据按各自类型的复制语义处理. Transform 复制局部 TRS 和欧拉角显示提示, 派生世界缓存失效后重新计算; 父子关系由 Scene 保存, 不随组件复制, 赋值保留目标的层级归属. 将副本传给 `AddComponent<T>` / `AddScript<T>` 后, 挂载流程为新实例绑定实体归属.
 
 EnTT 默认将空类型作为无实例存储的标签. 标签支持添加, 存在性查询, view 查询和移除; `AddComponent<Tag>` 返回 `void`, `GetComponent` / `TryGetComponent` 不适用于这种标签. 具有实例存储的普通组件仍返回引用或指针. `MeshRenderer` 继承 `Component` 后包含内嵌 metadata, 已不属于空标签; `AddComponent<MeshRenderer>()` 返回引用, 也支持 `GetComponent` / `TryGetComponent`.
 
-`Transform` 使用 GLM 的位置, 四元数和缩放, 默认值为零位置, 单位旋转和单位缩放. 修改这些字段后设置 `dirty = true`. `localToWorld` 是派生缓存, 由 `TransformSystem` 在所有 `LateUpdate` 和本批删除清理之后更新. `World::Update` 正常返回且 World 未关闭时, 矩阵反映本帧已标脏的 TRS 修改, 包括删除回调对存活对象的修改. 回调内应读取当前 TRS, 不保证 `localToWorld` 已反映本帧修改; 清理期间请求关闭时跳过矩阵更新. 首版没有父子层级. 数学约定沿用 [顶点与矩阵](Assets.md#顶点与矩阵).
+`Transform` 的 TRS 和缓存均为私有字段. 局部修改同步生效并标脏子树, 世界查询即时刷新父链, 内建 TransformSystem 在 LateUpdate 和删除清理之后批量更新. 局部与世界接口、父子关系、重挂的数学限制、复制语义及矩阵引用期限见 [Transform 与父子层级](Transform.md).
 
 脚本通过 `AddScript<T>`, `GetScript<T>`, `HasScript<T>` 和 `RemoveScript<T>` 操作. 每个 `Entity` 只允许一个相同具体类型的实例, 查询使用精确类型匹配, 不匹配派生类型. 待销毁实例仍占用该类型直到清理结束, 防止新旧实例混淆. 查询会立即隐藏待销毁的脚本及待销毁 `Entity` 上的全部脚本.
 
 脚本状态保存在实例内嵌的 `ScriptComponentInfo` 中; 容器条目只保存具体类型和实例的 `unique_ptr`, 查询按所属实体和具体脚本类型定位. 脚本没有独立的数值 ID. 脚本容器移动或扩容不会移动实例. 构造函数内 `GetEntity()` 尚未绑定; `SetEnabled` 直接修改同一份 Info, 不需要额外的初始启用字段.
 
-`SetActive` 修改 `Entity` 的期望启用状态. 首版 `activeInHierarchy` 等于未待销毁对象的 `activeSelf`, 不表达尚未实现的父子关系. 用户玩法系统和渲染提取通过 `Scene::IsActive(handle)` 过滤 inactive 与已请求销毁的对象. `TransformSystem` 仍更新 inactive 对象的脏矩阵, 清理系统也不按 active 过滤.
+`SetActive` 修改 `Entity` 的期望启用状态. `activeInHierarchy` 要求自身及所有祖先 active 且未待销毁, 不覆盖各节点原有的 `activeSelf`. 用户玩法系统和渲染提取通过 `Scene::IsActive(handle)` 过滤 inactive 与已请求销毁的对象. inactive 对象的矩阵同样在读取时按需更新, 清理系统不按 active 过滤.
 
 ## 句柄与引用有效期
 
@@ -119,7 +120,7 @@ EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除�
 
 每次 `Update`/`LateUpdate` 前都重新检查当前期望状态, 已送达启用通知, `Start` 标记及 `Entity`/脚本删除状态. 同实体脚本 A 禁用 `Entity` 后, 后续脚本 B 不会继续更新. 不承诺不同 `Entity` 的脚本执行先后; 有顺序依赖的批量逻辑应放进明确调度的 `System`.
 
-帧末清理开始时一次性捕获待删除脚本和实体. 普通清理和关闭流程共用 `InvokeDestroyCallbacks` 发送必要的 `OnDisable` 与 `OnDestroy`, 该函数不释放实例. 清理回调中新请求删除的其他对象留到下一次清理, 不循环清空. 所有本批脚本回调结束后才释放实例和对应实体数据, 使 `OnDestroy` 可以读取本批尚未移除的组件.
+`DestroyEntity` 立即标记整个后代树待销毁. 帧末清理开始时一次性捕获待删除脚本和实体. 普通清理和关闭流程共用 `InvokeDestroyCallbacks` 发送必要的 `OnDisable` 与 `OnDestroy`, 该函数不释放实例. 清理回调中新请求删除的其他对象留到下一次清理, 不循环清空. 所有本批脚本回调结束后才释放实例, 再统一解除该批父子链接并释放实体数据, 使 `OnDestroy` 可以读取本批尚未移除的组件.
 
 ## API 与结构修改时机
 
@@ -128,7 +129,8 @@ EnTT 默认分页存储在增长时保持组件地址, 这不包含默认删除�
 | API / 操作 | 空闲期 | `System` / 脚本更新与初始化回调 | 帧末清理回调 | `World` 关闭回调 |
 | --- | --- | --- | --- | --- |
 | 查询 `Entity`, 组件和 World 系统 | 允许 | 允许 | 数据保留到本批回调结束 | 数据和系统保留到对应关闭阶段 |
-| 修改已有公共数据字段 | 允许 | 允许, 由调用方遵守组件约定 | 可修改尚未释放的数据; 存活对象的标脏 TRS 在清理后更新派生矩阵 | 可访问尚未释放数据 |
+| 修改已有组件数据, 包括 Transform TRS setter | 允许 | 允许, 由调用方遵守组件约定 | 可修改尚未释放的数据, 并立即读取最新 Transform 矩阵 | 可访问尚未释放数据 |
+| `Transform::SetParent` | 立即同步关系 | 立即同步关系 | 报错 | 报错 |
 | `CreateEntity` / `AddComponent` / `RemoveComponent` | 立即执行 | 直接调用报错; 使用 `QueueStructuralChange` | 报错 | 报错 |
 | `QueueStructuralChange` | 下次 `Update` 提交 | 下次 `Update` 提交 | 报错 | 报错 |
 | `AddScript` | 立即拥有实例, 下次 `Update` 初始化 | 立即拥有实例, 下一帧初始化 | 报错 | 报错 |
@@ -159,10 +161,10 @@ ScriptSystem.Update
 ScriptSystem.LateUpdate
 用户 LateUpdate systems
 ScriptSystem: 帧末删除清理
-有关闭请求时完成 Shutdown, 否则由 TransformSystem 更新剩余实体的脏矩阵
+有关闭请求时完成 Shutdown, 否则由 TransformSystem 按父先子后顺序刷新世界缓存
 ```
 
-用户系统由 World 的单一列表保存, 同一阶段按注册顺序执行, 关闭时按整体注册逆序执行. `World::AddSystem<T>(phase, args...)` 在首帧前注册, 默认阶段为 `Update`; 同一具体类型只允许一个实例. `ScriptSystem` 和 `TransformSystem` 不继承用户 `System` 接口, 由 World 在固定阶段调用; 前者保存生命周期快照, 后者通过静态入口处理 Scene. 所有脚本生命周期都由 `ScriptSystem` 调用, World 组织阶段.
+用户系统由 World 的单一列表保存, 同一阶段按注册顺序执行, 关闭时按整体注册逆序执行. `World::AddSystem<T>(phase, args...)` 在首帧前注册, 默认阶段为 `Update`; 同一具体类型只允许一个实例. `ScriptSystem` 与 `TransformSystem` 不继承用户 `System` 接口, 由 World 在固定阶段调用; 前者保存脚本生命周期快照, 后者负责层级世界缓存. 所有脚本生命周期都由 `ScriptSystem` 调用, World 组织阶段.
 
 `OnCreate` 成功后系统才加入 World 的系统列表并可由 `GetSystem` 查询. `OnCreate` 可以查询先前已注册的系统, 不能查询尚未发布的自身. 失败时该实例由 RAII 释放, 不调用它的 `OnDestroy`, `World` 进入 `Faulted`; 不承诺回滚它已经修改的场景数据. 已成功注册的系统仍会正常关闭.
 
@@ -172,9 +174,9 @@ ScriptSystem: 帧末删除清理
 
 ## 渲染接入
 
-实体同时拥有 `MeshRenderer` 和 `Transform` 才参与模型绘制. `MeshRenderer` 当前仅保存继承的内嵌 metadata, 所有带此组件的对象共用 `RenderPipeline` 加载的 Viking room 网格, 纹理和管线, 不拥有 GPU 对象. 只有 `Transform` 或只有 `MeshRenderer` 的实体, inactive 或已请求销毁的对象均不绘制. 多资产和材质支持接入时再为它增加明确的资产引用.
+实体同时拥有 `MeshRenderer` 和 `Transform` 才参与模型绘制. `MeshRenderer` 当前仅保存继承的内嵌 metadata, 所有带此组件的对象共用 `RenderPipeline` 加载的 Viking room 网格, 纹理和管线, 不拥有 GPU 对象. 所有实体都有 Transform; 没有 MeshRenderer, 层级 inactive 或已请求销毁的对象均不绘制. 多资产和材质支持接入时再为它增加明确的资产引用.
 
-`RenderPipeline::Render` 接收所属 `World` 已完成 `Update` 的 `Scene`, 将符合条件的 `localToWorld` 复制到复用容量的矩阵数组, 不保存 `Entity` 或组件指针. 组件字段变更后须先标脏并完成 `World::Update`, 再进入渲染. 每个对象使用完整的平移, 旋转和缩放矩阵; 视图与投影暂时使用固定相机, 详见 [顶点与矩阵](Assets.md#顶点与矩阵).
+`RenderPipeline::Render` 接收所属 `World` 已完成 `Update` 的 `Scene`, 通过 `GetLocalToWorld` 将符合条件的矩阵复制到复用容量的矩阵数组, 不保存 `Entity` 或组件指针. World 的 TransformSystem 已完成批量刷新, 矩阵 getter 仍保证对后续局部或祖先变化即时求值. 每个对象使用完整的平移, 旋转和缩放矩阵; 视图与投影暂时使用固定相机, 详见 [顶点与矩阵](Assets.md#顶点与矩阵).
 
 每个在途帧槽保存独立的对象 `Uniform` 和不可变资源集合. 槽内按本帧绘制序号复用绑定, 不以 `Entity` ID 建立长期映射. `BeginFrame` 保证当前槽的 GPU 使用已完成, 因而可以改写该槽的 `Uniform`. 每个 draw 使用不同的 `Uniform`, 不会因后一次写入覆盖前一次尚未执行的绘制.
 
@@ -210,11 +212,8 @@ class RotateSelf : public ScriptComponent
 public:
     void Update() override
     {
-        if (auto* transform = GetEntity().TryGetComponent<Transform>())
-        {
-            transform->rotation *= glm::angleAxis(glm::radians(90.0f) * Time::GetDeltaTime(), glm::vec3(0.0f, 1.0f, 0.0f));
-            transform->dirty = true;
-        }
+        auto& transform = GetEntity().GetTransform();
+        transform.SetLocalRotation(transform.GetLocalRotation() * glm::angleAxis(glm::radians(90.0f) * Time::GetDeltaTime(), glm::vec3(0.0f, 1.0f, 0.0f)));
     }
 };
 ```
@@ -225,7 +224,6 @@ public:
 World world;
 auto& scene = world.GetScene();
 auto entity = scene.CreateEntity("Rotator");
-entity.AddComponent<Transform>();
 entity.AddScript<RotateSelf>();
 Time::Advance(1.0f / 60.0f);
 world.Update();
@@ -238,7 +236,6 @@ world.Shutdown();
 scene.QueueStructuralChange([](Scene& target)
 {
     auto spawned = target.CreateEntity("Spawned");
-    spawned.AddComponent<Transform>();
     spawned.AddScript<RotateSelf>();
 });
 ```
@@ -251,4 +248,4 @@ scene.QueueStructuralChange([](Scene& target)
 
 [SceneChecks.cpp](../Tests/Scene/SceneChecks.cpp) 覆盖 World 唯一性与所有权, 名称初始化与修改, 句柄共享名称及失效访问, 组件绑定与移动约束, metadata 析构有效期与组件复制语义, 删除/排序/owning group 重排后的归属, 生命周期, 结构修改, 系统阶段和异常关闭; [SceneRenderChecks.cpp](../Tests/Rendering/SceneRenderChecks.cpp) 验证渲染提取和矩阵快照, 两者都在 CPU 路径运行. `Application` 集成与实际管线像素探针的覆盖范围见 [测试与验证](Testing.md).
 
-后续持久化需要稳定的实体和资产身份, 脚本/组件类型注册, 字段规则及引用恢复, 不把当前 EnTT ID, RTTI 名字或地址直接写成长期文件契约. 层级树需要补父子关系, 环检测, 删除和 active 传播规则; 编辑态脚本需要独立的执行策略. 这些能力尚未实现, 不由当前接口名称推断为已支持.
+后续持久化需要稳定的实体和资产身份, 脚本/组件类型注册, 字段规则及引用恢复, 不把当前 EnTT ID, RTTI 名字或地址直接写成长期文件契约. 层级关系的持久化和编辑态脚本的独立执行策略尚待设计. 这些能力尚未实现, 不由当前接口名称推断为已支持.

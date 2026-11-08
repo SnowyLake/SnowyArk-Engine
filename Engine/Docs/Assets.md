@@ -39,7 +39,7 @@
 
 [`RenderTransforms`](../Source/Runtime/Rendering/RenderTransforms.h) 属于上层 `RenderPipeline`. 三个列主序 `glm::mat4` 按 `model` / `view` / `projection` 排列, 16 字节对齐, 总计 192 字节, 偏移 0/64/128. Slang 使用 `column_major` 和 `mul(projection, mul(view, mul(model, position)))`. 编译后 SPIR-V 可表现为转置矩阵配合向量乘法, 不可仅凭 `RowMajor` 装饰判断 CPU 布局错误; 使用测试中的实际绘制探针验证.
 
-示例采用右手坐标系和 0 到 1 深度范围, 使用 `lookAtRH` / `perspectiveRH_ZO`, 不依赖 GLM 默认配置. 模型矩阵直接使用 `Scene` 的 `Transform::localToWorld`. `RenderView` 可注入视图和投影矩阵; 未指定时使用位于 `(2, 2, 2)`, 看向原点且 Z 轴向上的默认相机, 视野角 45 度, 近远裁剪面为 0.1 和 10. 编辑器相机同样以 Z 轴向上, 视野角 45 度, 近远裁剪面为 0.01 和 10000. 相机操作见 [编辑器 UI](Architecture.md#编辑器-ui).
+示例采用右手坐标系和 0 到 1 深度范围, 使用 `lookAtRH` / `perspectiveRH_ZO`, 不依赖 GLM 默认配置. 模型矩阵通过 `Scene` 中的 `Transform::GetLocalToWorld` 取得. `RenderView` 可注入视图和投影矩阵; 未指定时使用位于 `(2, 2, 2)`, 看向原点且 Z 轴向上的默认相机, 视野角 45 度, 近远裁剪面为 0.1 和 10. 编辑器相机同样以 Z 轴向上, 视野角 45 度, 近远裁剪面为 0.01 和 10000. 相机操作见 [编辑器 UI](Architecture.md#编辑器-ui).
 
 视图和模型矩阵必须有限, 按 extent 创建投影时要求非零尺寸. RenderPipeline 每个成功渲染帧创建一次共享的视图与投影, 随后用 `SetModel` 校验并替换各对象的模型矩阵; 校验失败保留原值. 模型视口通过负 height 翻转 Y, 投影矩阵不额外翻转; 全屏合成使用正高度 viewport 与对应 UV.
 

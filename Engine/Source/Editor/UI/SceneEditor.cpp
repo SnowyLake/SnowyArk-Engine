@@ -1,8 +1,8 @@
 #include <Editor/UI/SceneEditor.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <string_view>
@@ -12,6 +12,7 @@
 #include <imgui_stdlib.h>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 #include <Runtime/Rendering/MeshRenderer.h>
 #include <Runtime/Transform/Transform.h>
 #include <Runtime/World/Scene.h>
@@ -184,7 +185,6 @@ void SceneEditor::ClearSelection()
     m_Selected = {};
     m_Name.clear();
     m_RotationDegrees = glm::vec3(0.0f);
-    m_ObservedRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     m_NameEditing = false;
     m_RotationEditing = false;
 }
@@ -257,72 +257,138 @@ void SceneEditor::Select(const Entity entity)
     m_Selected = entity;
     m_Name = entity.GetName();
     Log::Info("Selected '{}'.", m_Name);
-    if (const auto* transform = entity.TryGetComponent<Transform>())
-    {
-        m_ObservedRotation = transform->rotation;
-        m_RotationDegrees = glm::degrees(glm::eulerAngles(m_ObservedRotation));
-    }
+    m_RotationDegrees = entity.GetTransform().GetLocalEulerAnglesHint();
 }
 
 void SceneEditor::DrawHierarchy(Scene& scene)
 {
-    bool hoveredEntity = false;
     Entity deleted;
-    for (const auto [handle] : scene.GetRegistry().storage<entt::entity>().each())
+    Entity createParent;
+    Entity dragged;
+    Entity dropParent;
+    bool createChild = false;
+    bool reparent = false;
+    const auto drawEntity = [&](const auto& self, const Entity entity) -> void
     {
-        const auto entity = scene.GetEntity(handle);
         if (entity.IsDestroyRequested())
         {
-            continue;
+            return;
         }
-        ImGui::PushID(static_cast<int>(entt::to_integral(handle)));
+        const auto& transform = entity.GetTransform();
+        const bool hasChildren = transform.GetChildCount() != 0;
+        ImGui::PushID(static_cast<int>(entt::to_integral(entity.GetHandle())));
         const auto position = ImGui::GetCursorScreenPos();
-        const auto name = entity.GetName();
-        if (ImGui::Selectable("##Entity", entity == m_Selected, ImGuiSelectableFlags_None, ImVec2(0.0f, ImGui::GetTextLineHeight())))
-        {
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
+        if (entity == m_Selected)
+            flags |= ImGuiTreeNodeFlags_Selected;
+        if (!hasChildren)
+            flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        const bool open = ImGui::TreeNodeEx("##Entity", flags);
+        const bool keyboardActivated = ImGui::IsItemFocused() && (ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false));
+        if ((ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) || keyboardActivated)
             Select(entity);
-        }
-        hoveredEntity |= ImGui::IsItemHovered();
-        const auto color = ImGui::GetColorU32(entity.IsActiveSelf() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        const auto name = entity.GetName();
+        const auto color = ImGui::GetColorU32(entity.IsActiveInHierarchy() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        const ImVec2 textPosition(position.x + ImGui::GetTreeNodeToLabelSpacing(), position.y);
         if (name.empty())
-        {
-            ImGui::GetWindowDrawList()->AddText(position, color, "(Unnamed)");
-        }
+            ImGui::GetWindowDrawList()->AddText(textPosition, color, "(Unnamed)");
         else
+            ImGui::GetWindowDrawList()->AddText(textPosition, color, name.data(), name.data() + name.size());
+        if (ImGui::BeginDragDropSource())
         {
-            ImGui::GetWindowDrawList()->AddText(position, color, name.data(), name.data() + name.size());
+            const auto handle = entity.GetHandle();
+            ImGui::SetDragDropPayload("SceneEntity", &handle, sizeof(handle));
+            ImGui::TextUnformatted(name.empty() ? "(Unnamed)" : name.data(), name.empty() ? nullptr : name.data() + name.size());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget())
+        {
+            if (const auto* payload = ImGui::AcceptDragDropPayload("SceneEntity"))
+            {
+                const auto handle = *static_cast<const entt::entity*>(payload->Data);
+                if (scene.GetRegistry().valid(handle))
+                {
+                    dragged = scene.GetEntity(handle);
+                    dropParent = entity;
+                    reparent = true;
+                }
+            }
+            ImGui::EndDragDropTarget();
         }
         if (ImGui::BeginPopupContextItem("EntityActions"))
         {
             Select(entity);
-            if (ImGui::MenuItem("Delete Entity"))
+            if (ImGui::MenuItem("Create Child"))
             {
-                deleted = entity;
+                createParent = entity;
+                createChild = true;
             }
+            if (ImGui::MenuItem("Delete Entity"))
+                deleted = entity;
             ImGui::EndPopup();
         }
+        if (hasChildren && open)
+        {
+            for (size_t index = 0; index < transform.GetChildCount(); ++index)
+                self(self, transform.GetChild(index));
+            ImGui::TreePop();
+        }
         ImGui::PopID();
-    }
-    if (ImGui::IsWindowHovered() && ImGui::GetCurrentWindow()->InnerRect.Contains(ImGui::GetIO().MousePos) && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !hoveredEntity)
+    };
+    for (const auto [handle] : scene.GetRegistry().storage<entt::entity>().each())
     {
+        const auto entity = scene.GetEntity(handle);
+        if (!entity.IsDestroyRequested() && !entity.GetTransform().GetParent().IsValid())
+            drawEntity(drawEntity, entity);
+    }
+    const auto available = ImGui::GetContentRegionAvail();
+    ImGui::InvisibleButton("##HierarchyBackground", ImVec2(std::max(available.x, 1.0f), std::max(available.y, ImGui::GetTextLineHeight())));
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
         ClearSelection();
+    if (ImGui::BeginDragDropTarget())
+    {
+        if (const auto* payload = ImGui::AcceptDragDropPayload("SceneEntity"))
+        {
+            const auto handle = *static_cast<const entt::entity*>(payload->Data);
+            if (scene.GetRegistry().valid(handle))
+            {
+                dragged = scene.GetEntity(handle);
+                reparent = true;
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (ImGui::BeginPopupContextItem("HierarchyActions"))
+    {
+        if (ImGui::MenuItem("Create Empty Entity"))
+            Select(scene.CreateEntity("Empty Entity"));
+        ImGui::EndPopup();
     }
     if (deleted.GetHandle() != entt::null)
     {
         Log::Info("Deleted '{}'.", deleted.GetName());
         scene.DestroyEntity(deleted);
-        if (m_Selected == deleted)
-        {
+        if (m_Selected.IsValid() && m_Selected.IsDestroyRequested())
             ClearSelection();
-        }
     }
-    if (ImGui::BeginPopupContextWindow("HierarchyActions", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+    if (createChild)
     {
-        if (ImGui::MenuItem("Create Empty Entity"))
+        const auto child = scene.CreateEntity("Empty Entity");
+        if (!child.GetTransform().SetParent(createParent, TransformParentMode::KeepLocal))
+            Log::Warning("Cannot parent the new entity.");
+        Select(child);
+    }
+    if (reparent && dragged != dropParent)
+    {
+        try
         {
-            Select(scene.CreateEntity("Empty Entity"));
+            if (!dragged.GetTransform().SetParent(dropParent, TransformParentMode::KeepWorld))
+                Log::Warning("Cannot reparent '{}': its world transform cannot be preserved.", dragged.GetName());
         }
-        ImGui::EndPopup();
+        catch (const std::exception& exception)
+        {
+            Log::Warning("Cannot reparent '{}': {}", dragged.GetName(), exception.what());
+        }
     }
 }
 
@@ -404,63 +470,39 @@ void SceneEditor::DrawInspector()
     m_NameEditing = ImGui::IsItemActive();
     ImGui::Spacing();
 
-    const bool transformOpen = DrawComponent<Transform>("Transform", m_Selected,
-                                                        [this](Transform& transform)
-                                                        {
-                                                            if (!ImGui::BeginTable("TransformFields", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings))
-                                                            {
-                                                                m_RotationEditing = false;
-                                                                return;
-                                                            }
-                                                            ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Rotation").x);
-                                                            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-                                                            auto position = transform.position;
-                                                            if (DrawVector3("Position", position, 0.01f) && IsFinite(position))
-                                                            {
-                                                                transform.position = position;
-                                                                transform.dirty = true;
-                                                            }
-                                                            if (!m_RotationEditing && m_ObservedRotation != transform.rotation)
-                                                            {
-                                                                m_ObservedRotation = transform.rotation;
-                                                                m_RotationDegrees = glm::degrees(glm::eulerAngles(m_ObservedRotation));
-                                                            }
-                                                            const auto previousDegrees = m_RotationDegrees;
-                                                            if (DrawVector3("Rotation", m_RotationDegrees, 0.5f))
-                                                            {
-                                                                if (IsFinite(m_RotationDegrees))
-                                                                {
-                                                                    m_ObservedRotation = glm::normalize(glm::quat(glm::radians(m_RotationDegrees)));
-                                                                    transform.rotation = m_ObservedRotation;
-                                                                    transform.dirty = true;
-                                                                }
-                                                                else
-                                                                {
-                                                                    m_RotationDegrees = previousDegrees;
-                                                                }
-                                                            }
-                                                            m_RotationEditing = ImGui::IsItemActive();
-                                                            auto scale = transform.scale;
-                                                            if (DrawVector3("Scale", scale, 0.01f, 1.0f) && IsFinite(scale))
-                                                            {
-                                                                transform.scale = scale;
-                                                                transform.dirty = true;
-                                                            }
-                                                            ImGui::EndTable();
-                                                        });
-    if (!transformOpen)
+    const bool transformOpen = ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen);
+    if (transformOpen)
     {
-        m_RotationEditing = false;
+        auto& transform = m_Selected.GetTransform();
+        if (ImGui::BeginTable("TransformFields", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings))
+        {
+            ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Rotation").x);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+            auto position = transform.GetLocalPosition();
+            if (DrawVector3("Position", position, 0.01f) && Math::IsFinite(position))
+                transform.SetLocalPosition(position);
+            if (!m_RotationEditing)
+                m_RotationDegrees = transform.GetLocalEulerAnglesHint();
+            const auto previousDegrees = m_RotationDegrees;
+            if (DrawVector3("Rotation", m_RotationDegrees, 0.5f))
+            {
+                if (Math::IsFinite(m_RotationDegrees))
+                    transform.SetLocalEulerAngles(m_RotationDegrees);
+                else
+                    m_RotationDegrees = previousDegrees;
+            }
+            m_RotationEditing = ImGui::IsItemActive();
+            auto scale = transform.GetLocalScale();
+            if (DrawVector3("Scale", scale, 0.01f, 1.0f) && Math::IsFinite(scale))
+                transform.SetLocalScale(scale);
+            ImGui::EndTable();
+        }
+        else
+            m_RotationEditing = false;
     }
-    DrawComponent<MeshRenderer>("MeshRenderer", m_Selected,
-                                [this](MeshRenderer&)
-                                {
-                                    ImGui::TextUnformatted("Mesh: Viking room");
-                                    if (!m_Selected.HasComponent<Transform>())
-                                    {
-                                        ImGui::TextWrapped("Add Transform to render this entity.");
-                                    }
-                                });
+    else
+        m_RotationEditing = false;
+    DrawComponent<MeshRenderer>("MeshRenderer", m_Selected, [](MeshRenderer&) { ImGui::TextUnformatted("Mesh: Viking room"); });
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -472,17 +514,9 @@ void SceneEditor::DrawInspector()
     }
     if (ImGui::BeginPopup("AddComponent"))
     {
-        if (DrawAddComponentEntry<Transform>("Transform"))
-        {
-            m_RotationDegrees = glm::vec3(0.0f);
-            m_ObservedRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            m_RotationEditing = false;
-        }
         DrawAddComponentEntry<MeshRenderer>("MeshRenderer");
-        if (m_Selected.HasComponent<Transform>() && m_Selected.HasComponent<MeshRenderer>())
-        {
+        if (m_Selected.HasComponent<MeshRenderer>())
             ImGui::TextDisabled("All components already added");
-        }
         ImGui::EndPopup();
     }
     ImGui::PopID();
@@ -538,8 +572,4 @@ bool SceneEditor::DrawVector3(const char* label, glm::vec3& value, const float s
     return changed;
 }
 
-bool SceneEditor::IsFinite(const glm::vec3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 }

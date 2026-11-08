@@ -9,6 +9,7 @@
 #include <glm/geometric.hpp>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 
 namespace SnowyArk
 {
@@ -18,7 +19,7 @@ RenderView EditorCamera::GetRenderView(const Extent2D extent) const
     {
         Log::Fatal("Editor camera requires a nonzero extent.");
     }
-    const glm::vec3 direction(std::cos(m_Pitch) * std::cos(m_Yaw), std::cos(m_Pitch) * std::sin(m_Yaw), std::sin(m_Pitch));
+    const auto direction = GetOffsetDirection();
     const float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
     RenderView result { glm::lookAtRH(m_Pivot + direction * m_Distance, m_Pivot, glm::vec3(0.0f, 0.0f, 1.0f)), glm::perspectiveRH_ZO(std::numbers::pi_v<float> / 4.0f, aspect, 0.01f, 10000.0f) };
     result.Validate();
@@ -27,7 +28,7 @@ RenderView EditorCamera::GetRenderView(const Extent2D extent) const
 
 void EditorCamera::Orbit(const glm::vec2 mouseDelta)
 {
-    if (!std::isfinite(mouseDelta.x) || !std::isfinite(mouseDelta.y))
+    if (!Math::IsFinite(mouseDelta))
     {
         Log::Fatal("Editor camera requires finite orbit input.");
     }
@@ -38,16 +39,16 @@ void EditorCamera::Orbit(const glm::vec2 mouseDelta)
 
 void EditorCamera::Pan(const glm::vec2 mouseDelta, const float viewportHeight)
 {
-    if (!std::isfinite(mouseDelta.x) || !std::isfinite(mouseDelta.y) || !std::isfinite(viewportHeight) || viewportHeight <= 0.0f)
+    if (!Math::IsFinite(mouseDelta) || !Math::IsFinite(viewportHeight) || viewportHeight <= 0.0f)
     {
         Log::Fatal("Editor camera requires finite pan input and positive viewport height.");
     }
-    const glm::vec3 direction(std::cos(m_Pitch) * std::cos(m_Yaw), std::cos(m_Pitch) * std::sin(m_Yaw), std::sin(m_Pitch));
+    const auto direction = GetOffsetDirection();
     const glm::vec3 right = glm::normalize(glm::cross(-direction, glm::vec3(0.0f, 0.0f, 1.0f)));
     const glm::vec3 up = glm::cross(right, -direction);
     const float scale = m_Distance * 2.0f * std::tan(std::numbers::pi_v<float> / 8.0f) / viewportHeight;
     const glm::vec3 pivot = m_Pivot + (-right * mouseDelta.x + up * mouseDelta.y) * scale;
-    if (!std::isfinite(pivot.x) || !std::isfinite(pivot.y) || !std::isfinite(pivot.z))
+    if (!Math::IsFinite(pivot))
     {
         Log::Fatal("Editor camera pan exceeds finite coordinates.");
     }
@@ -56,11 +57,16 @@ void EditorCamera::Pan(const glm::vec2 mouseDelta, const float viewportHeight)
 
 void EditorCamera::Zoom(const float wheelSteps)
 {
-    if (!std::isfinite(wheelSteps))
+    if (!Math::IsFinite(wheelSteps))
     {
         Log::Fatal("Editor camera requires finite zoom input.");
     }
     m_Distance = std::clamp(m_Distance * std::exp(-std::clamp(wheelSteps, -200.0f, 200.0f) * 0.1f), 0.1f, 1000.0f);
+}
+
+glm::vec3 EditorCamera::GetOffsetDirection() const
+{
+    return { std::cos(m_Pitch) * std::cos(m_Yaw), std::cos(m_Pitch) * std::sin(m_Yaw), std::sin(m_Pitch) };
 }
 
 }

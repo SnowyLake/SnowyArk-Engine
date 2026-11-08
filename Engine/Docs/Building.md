@@ -69,7 +69,7 @@ Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/
    ./Build/Develop/Source/Editor/SnowyArkEditor.exe
    ```
 
-   默认布局在左侧显示 Hierarchy, 右侧显示 Inspector, 中央显示 Scene 和 Console. 在 Hierarchy 选择三个示例对象之一, 即可在 Inspector 修改名称, Active 和 Transform, 或在 Scene 使用 Gizmo. 数值可拖动或 Ctrl+单击键入, XYZ 按钮可复位对应分量. Hierarchy 空白处右键可新建实体, 对象行右键可删除; Inspector 的 Add Component 添加组件, 各组件的 `...` 菜单可移除组件. 面板可以停靠或关闭, `Window` 菜单可恢复或重置布局. 场景修改只保留在内存中; 导航, Gizmo 和布局保存的操作见 [编辑器 UI](Architecture.md#编辑器-ui). Release 使用对应目录. 程序按可执行文件位置查找资产, 不依赖启动工作目录; 移动程序时须保留旁边的资产目录和许可, 见 [源资产与许可](Assets.md#源资产与许可).
+   默认布局在左侧显示 Hierarchy, 右侧显示 Inspector, 中央显示 Scene 和 Console. 在 Hierarchy 选择三个示例对象之一, 即可在 Inspector 修改名称, Active 和局部 Transform, 或在 Scene 使用 Gizmo. 数值可拖动或 Ctrl+单击键入, XYZ 按钮可复位对应分量. Hierarchy 空白处右键可新建根实体, 对象行右键可创建子实体或删除子树, 拖放可调整父子关系. Inspector 的 Add Component 添加 MeshRenderer, 其 `...` 菜单可移除组件; Transform 固定存在. 面板可以停靠或关闭, `Window` 菜单可恢复或重置布局. 场景修改只保留在内存中; 导航, Gizmo 和布局保存的操作见 [编辑器 UI](Architecture.md#编辑器-ui). Release 使用对应目录. 程序按可执行文件位置查找资产, 不依赖启动工作目录; 移动程序时须保留旁边的资产目录和许可, 见 [源资产与许可](Assets.md#源资产与许可).
 
 ### 缓存与增量构建
 

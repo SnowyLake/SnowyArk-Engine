@@ -58,8 +58,8 @@ public:
     World& operator=(World&&) = delete;
     ~World() noexcept;
 
-    /// Commits one Scene batch, runs fixed system/script phases, cleans up, then refreshes derived transforms unless closing.
-    /// Derived matrices are current after a successful non-closing Update, not during callbacks. An uncaught callback error faults the World.
+    /// Commits a Scene batch, runs scripts/systems and cleanup, then refreshes transform hierarchies unless closing.
+    /// Transform queries are also current during callbacks. An uncaught callback error faults the World.
     /// The driver advances Time before calling Update; this method does not advance the clock.
     void Update();
 

@@ -1,8 +1,7 @@
 #include <Runtime/GAL/Vulkan/VulkanCommandBuffer.h>
 
-#include <cmath>
-
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 #include <Runtime/GAL/Vulkan/VulkanBuffer.h>
 #include <Runtime/GAL/Vulkan/VulkanPipelineState.h>
 #include <Runtime/GAL/Vulkan/VulkanResourceSet.h>
@@ -89,7 +88,7 @@ void VulkanCommandBuffer::BeginRendering(const RenderingDesc& desc)
         {
             Log::Fatal("Depth Load requires stored contents.");
         }
-        if (!std::isfinite(desc.depth.clearValue) || desc.depth.clearValue < 0.0f || desc.depth.clearValue > 1.0f)
+        if (!Math::IsFinite(desc.depth.clearValue) || desc.depth.clearValue < 0.0f || desc.depth.clearValue > 1.0f)
         {
             Log::Fatal("Depth clear value must be finite and between zero and one.");
         }

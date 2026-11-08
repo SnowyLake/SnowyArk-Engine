@@ -370,8 +370,7 @@ private:
 
     static void Rotate(Transform& transform, const float speed, const float deltaTime)
     {
-        transform.rotation *= glm::angleAxis(glm::radians(speed) * deltaTime, glm::vec3(0.0f, 1.0f, 0.0f));
-        transform.dirty = true;
+        transform.SetLocalRotation(transform.GetLocalRotation() * glm::angleAxis(glm::radians(speed) * deltaTime, glm::vec3(0.0f, 1.0f, 0.0f)));
     }
 
     static int Count(const std::vector<std::string>& events, const std::string_view event)
@@ -405,7 +404,7 @@ private:
         World sceneWorld;
         auto& scene = sceneWorld.GetScene();
         auto entity = scene.CreateEntity("Named");
-        TestRunner::Require(entity.IsValid() && entity.IsActiveInHierarchy() && !entity.HasComponent<Transform>(), "Scene creates active entities without an implicit Transform");
+        TestRunner::Require(entity.IsValid() && entity.IsActiveInHierarchy() && entity.HasComponent<Transform>(), "Scene creates active entities with a Transform");
         TestRunner::Require(entity.GetName() == "Named", "Name is initialized by Scene");
         static_assert(std::is_same_v<decltype(std::as_const(entity).GetName()), std::string_view>);
         TestRunner::Require(scene.GetEntity(entity.GetHandle()) == entity, "Systems can wrap IDs obtained from their own registry");
@@ -423,12 +422,12 @@ private:
         entity.SetName("Renamed");
         auto survivor = scene.CreateEntity("Survivor");
         survivor.SetActive(false);
-        entity.AddComponent<Transform>();
-        TestRunner::Require(entity.TryGetComponent<Transform>() != nullptr && entity.GetComponent<Transform>().scale == glm::vec3(1.0f), "Components have deterministic defaults");
+
+        TestRunner::Require(entity.TryGetComponent<Transform>() != nullptr && entity.GetComponent<Transform>().GetLocalScale() == glm::vec3(1.0f), "Components have deterministic defaults");
         TestRunner::RequireThrows([&] { entity.AddComponent<Transform>(); }, "Duplicate data components are rejected");
-        entity.RemoveComponent<Transform>();
-        entity.RemoveComponent<Transform>();
-        TestRunner::Require(!entity.HasComponent<Transform>(), "Removing a missing component is harmless");
+        TestRunner::RequireThrows([&] { entity.RemoveComponent<Transform>(); }, "The mandatory Transform cannot be removed");
+        entity.RemoveComponent<MeshRenderer>();
+        TestRunner::Require(!entity.HasComponent<MeshRenderer>(), "Removing a missing optional component is harmless");
         static_assert(std::is_same_v<decltype(entity.AddComponent<Transform>()), Transform&>);
         static_assert(std::is_void_v<decltype(entity.AddComponent<Selected>())>);
         TestRunner::Require(!empty.HasComponent<Selected>() && !entity.HasComponent<Selected>(), "Tag queries handle empty and untagged entities");
@@ -473,6 +472,10 @@ private:
         static_assert(std::is_base_of_v<Component, Transform> && std::is_base_of_v<Component, MeshRenderer> && std::is_base_of_v<Component, ScriptComponent>);
         static_assert(!std::is_polymorphic_v<Transform> && !std::is_polymorphic_v<MeshRenderer>);
         static_assert(std::is_copy_constructible_v<Transform> && std::is_copy_assignable_v<Transform>);
+        static_assert(std::is_same_v<decltype(std::declval<Transform&>().GetLocalPosition()), glm::vec3>);
+        static_assert(std::is_same_v<decltype(std::declval<Transform&>().GetLocalRotation()), glm::quat>);
+        static_assert(std::is_same_v<decltype(std::declval<Transform&>().GetLocalScale()), glm::vec3>);
+        static_assert(std::is_same_v<decltype(std::declval<Transform&>().GetLocalToWorld()), const glm::mat4&>);
         static_assert(std::is_same_v<decltype(std::declval<Entity>().AddComponent<MeshRenderer>()), MeshRenderer&>);
         Transform detached;
         MeshRenderer detachedRenderer;
@@ -488,9 +491,9 @@ private:
         auto first = scene.CreateEntity("First");
         auto second = scene.CreateEntity("Second");
         auto third = scene.CreateEntity("Third");
-        first.AddComponent<Transform>().position.x = 1.0f;
-        second.AddComponent<Transform>().position.x = 2.0f;
-        third.AddComponent<Transform>().position.x = 3.0f;
+        first.GetTransform().SetLocalPosition({ 1.0f, 0.0f, 0.0f });
+        second.GetTransform().SetLocalPosition({ 2.0f, 0.0f, 0.0f });
+        third.GetTransform().SetLocalPosition({ 3.0f, 0.0f, 0.0f });
         first.AddComponent<MeshRenderer>();
         third.AddComponent<MeshRenderer>();
         second.AddComponent<MeshRenderer>();
@@ -505,13 +508,13 @@ private:
         probe.action = [&](ScriptComponent& instance, std::string_view)
         { TestRunner::Require(instance.GetEntity() == second && instance.GetEntity().GetComponent<Transform>().GetEntity() == second, "Script callbacks retain their owner through destruction"); };
 
-        first.RemoveComponent<Transform>();
-        TestRunner::Require(third.GetComponent<Transform>().GetEntity() == third && third.GetComponent<Transform>().position.x == 3.0f,
-                            "Removing a non-tail component preserves the moved survivor's owner and data");
-        detached.position.x = 1.0f;
-        first.AddComponent<Transform>(std::move(detached));
-        TestRunner::Require(first.GetComponent<Transform>().GetEntity() == first && first.GetComponent<Transform>().position.x == 1.0f,
-                            "Adding detached component data binds it to the destination entity");
+        first.RemoveComponent<MeshRenderer>();
+        TestRunner::Require(second.GetComponent<MeshRenderer>().GetEntity() == second && third.GetComponent<Transform>().GetLocalPosition().x == 3.0f,
+                            "Removing a non-tail optional component preserves survivor owners and Transform data");
+        first.AddComponent<MeshRenderer>();
+        detached.SetLocalPosition({ 1.0f, 0.0f, 0.0f });
+        first.GetTransform() = detached;
+        TestRunner::Require(first.GetTransform().GetEntity() == first && first.GetTransform().GetLocalPosition().x == 1.0f, "Assigning detached Transform data retains the destination entity");
 
         first.AddComponent<ComponentWithDestructor>().value = 1;
         second.AddComponent<ComponentWithDestructor>().value = 2;
@@ -525,11 +528,13 @@ private:
                                 second.GetComponent<ComponentWithDestructor>().GetEntity() == second,
                             "Explicit component moves preserve ownership during sorting");
 
+        scene.GetRegistry().sort<Transform>([](const Transform& lhs, const Transform& rhs) { return lhs.GetLocalPosition().x > rhs.GetLocalPosition().x; });
         const auto beforeTransformSort = scene.GetRegistry().storage<Transform>().data()[0];
-        scene.GetRegistry().sort<Transform>([](const Transform& lhs, const Transform& rhs) { return lhs.position.x > rhs.position.x; });
+        scene.GetRegistry().sort<Transform>([](const Transform& lhs, const Transform& rhs) { return lhs.GetLocalPosition().x < rhs.GetLocalPosition().x; });
         TestRunner::Require(scene.GetRegistry().storage<Transform>().data()[0] != beforeTransformSort && first.GetComponent<Transform>().GetEntity() == first &&
-                                second.GetComponent<Transform>().GetEntity() == second && third.GetComponent<Transform>().GetEntity() == third,
-                            "Transform sorting actually rearranges storage and preserves each owner");
+                                second.GetComponent<Transform>().GetEntity() == second && third.GetComponent<Transform>().GetEntity() == third && first.GetTransform().GetLocalPosition().x == 1.0f &&
+                                second.GetTransform().GetLocalPosition().x == 2.0f && third.GetTransform().GetLocalPosition().x == 3.0f,
+                            "Transform sorting actually rearranges storage and preserves each owner and value");
         auto group = scene.GetRegistry().group<Transform, MeshRenderer>();
         for (const auto handle : group)
         {
@@ -569,7 +574,7 @@ private:
         TestRunner::Require(!script.IsEnabled(), "Attachment preserves the enabled state configured in the script constructor");
         for (int index = 0; index < 256; ++index)
         {
-            scene.CreateEntity().AddComponent<Transform>();
+            scene.CreateEntity();
         }
         TestRunner::Require(script.GetEntity() == second && second.GetComponent<MetadataComponent>().GetEntity() == second, "Adding other components preserves data and script metadata");
         first.RemoveComponent<MetadataComponent>();
@@ -597,22 +602,24 @@ private:
         auto first = scene.CreateEntity();
         auto second = scene.CreateEntity();
         auto third = scene.CreateEntity();
-        auto& source = first.AddComponent<Transform>();
-        source.position = { 1.0f, 2.0f, 3.0f };
-        Time::Advance(0.0f);
-        world.Update();
+        auto& source = first.GetTransform();
+        source.SetLocalPosition({ 1.0f, 2.0f, 3.0f });
+        source.GetLocalToWorld();
+        source.SetLocalPosition({ 4.0f, 2.0f, 3.0f });
         const auto snapshot = source;
-        TestRunner::Require(!snapshot.GetEntity().IsValid() && snapshot.position == source.position && snapshot.localToWorld == source.localToWorld && snapshot.dirty == source.dirty,
-                            "Copy construction copies all non-metadata fields into a detached component");
-        auto& target = second.AddComponent<Transform>();
+        auto& target = second.GetTransform();
         target = source;
-        TestRunner::Require(target.GetEntity() == second && source.GetEntity() == first && target.position == source.position && target.localToWorld == source.localToWorld,
-                            "Copy assignment retains destination ownership while copying values and caches");
         Transform detached;
         detached = source;
-        TestRunner::Require(!detached.GetEntity().IsValid(), "Copy assignment preserves an unbound target's empty metadata");
-        third.AddComponent<Transform>(snapshot);
-        TestRunner::Require(third.GetComponent<Transform>().GetEntity() == third, "Attaching a copied component establishes a new owner");
+        third.GetTransform() = snapshot;
+        TestRunner::Require(!snapshot.GetEntity().IsValid() && snapshot.GetLocalPosition() == source.GetLocalPosition() && snapshot.GetLocalToWorld()[3][0] == 4.0f,
+                            "Copy construction preserves pending changes in a detached component");
+        TestRunner::Require(target.GetEntity() == second && source.GetEntity() == first && target.GetLocalPosition() == source.GetLocalPosition() && target.GetLocalToWorld()[3][0] == 4.0f,
+                            "Copy assignment retains destination ownership and pending changes");
+        TestRunner::Require(!detached.GetEntity().IsValid() && detached.GetLocalToWorld()[3][0] == 4.0f, "Copy assignment preserves an unbound target and pending changes");
+        TestRunner::Require(third.GetComponent<Transform>().GetEntity() == third && third.GetComponent<Transform>().GetLocalToWorld()[3][0] == 4.0f,
+                            "Assigning a copied component retains its owner and pending changes");
+        TestRunner::Require(first.GetComponent<Transform>().GetLocalToWorld()[3][0] == 4.0f, "Original component retains pending changes");
 
         auto& sourceScript = first.AddScript<CopyScript>();
         sourceScript.values = { "Original" };
@@ -890,7 +897,7 @@ private:
         World sceneWorld;
         auto& scene = sceneWorld.GetScene();
         auto entity = scene.CreateEntity();
-        entity.AddComponent<Transform>();
+        entity.AddComponent<MeshRenderer>();
         Entity spawned;
         bool queued = false;
         int nestedChanges = 0;
@@ -902,15 +909,15 @@ private:
                 auto owner = script.GetEntity();
                 TestRunner::RequireThrows([&] { scene.CreateEntity(); }, "Direct creation during a callback is rejected");
                 TestRunner::RequireThrows([&] { owner.AddComponent<RotateSpeed>(); }, "Direct data insertion during a callback is rejected");
-                TestRunner::RequireThrows([&] { owner.RemoveComponent<Transform>(); }, "Direct data removal during a callback is rejected");
+                TestRunner::RequireThrows([&] { owner.RemoveComponent<MeshRenderer>(); }, "Direct data removal during a callback is rejected");
                 TestRunner::RequireThrows([&] { sceneWorld.Update(); }, "World Update cannot reenter itself");
                 scene.QueueStructuralChange(
                     [&, owner](Scene& target) mutable
                     {
                         spawned = target.CreateEntity("Spawned");
-                        spawned.AddComponent<Transform>();
+
                         spawned.AddScript<ProbeScript<1>>(b);
-                        owner.RemoveComponent<Transform>();
+                        owner.RemoveComponent<MeshRenderer>();
                         target.QueueStructuralChange([&](Scene&) { ++nestedChanges; });
                     });
             }
@@ -918,11 +925,11 @@ private:
         entity.AddScript<ProbeScript<0>>(a);
         Time::Advance(0.1f);
         sceneWorld.Update();
-        TestRunner::Require(!spawned.IsValid() && entity.HasComponent<Transform>(), "Queued changes do not partially publish during Update");
+        TestRunner::Require(!spawned.IsValid() && entity.HasComponent<MeshRenderer>(), "Queued changes do not partially publish during Update");
         events.clear();
         Time::Advance(0.1f);
         sceneWorld.Update();
-        TestRunner::Require(spawned.IsValid() && !entity.HasComponent<Transform>() && Count(events, "B.OnCreate") == 1, "Next commit publishes the new entity before lifecycle initialization");
+        TestRunner::Require(spawned.IsValid() && !entity.HasComponent<MeshRenderer>() && Count(events, "B.OnCreate") == 1, "Next commit publishes the new entity before lifecycle initialization");
         TestRunner::Require(nestedChanges == 0, "Commands queued during commit do not recursively drain");
         Time::Advance(0.1f);
         sceneWorld.Update();
@@ -950,40 +957,60 @@ private:
     static void CheckSystemsAndTransforms()
     {
         {
+            Transform transform;
+            const Transform& readOnly = transform;
+            TestRunner::Require(readOnly.GetLocalToWorld() == glm::mat4(1.0f), "A default transform returns an identity matrix through a const reference");
+            transform.SetLocalPosition({ 1.0f, 2.0f, 3.0f });
+            TestRunner::Require(readOnly.GetLocalToWorld()[3] == glm::vec4(1.0f, 2.0f, 3.0f, 1.0f), "Position setter updates the matrix on the next read");
+            transform.SetLocalRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
+            TestRunner::Require(std::abs(readOnly.GetLocalToWorld()[0][1] - 1.0f) < 0.00001f && std::abs(readOnly.GetLocalToWorld()[0][0]) < 0.00001f,
+                                "Rotation setter updates the matrix on the next read");
+            transform.SetLocalScale({ 2.0f, 3.0f, 4.0f });
+            const auto matrix = readOnly.GetLocalToWorld();
+            TestRunner::Require(std::abs(matrix[0][1] - 2.0f) < 0.00001f && matrix[2][2] == 4.0f, "Scale setter updates the matrix on the next read");
+            TestRunner::Require(readOnly.GetLocalToWorld() == matrix, "Repeated reads preserve the matrix");
+            transform.SetLocalPosition({ 5.0f, 6.0f, 7.0f });
+            transform.SetLocalPosition({ 8.0f, 9.0f, 10.0f });
+            transform.SetLocalScale({ 3.0f, 4.0f, 5.0f });
+            TestRunner::Require(readOnly.GetLocalToWorld()[3] == glm::vec4(8.0f, 9.0f, 10.0f, 1.0f) && std::abs(readOnly.GetLocalToWorld()[0][1] - 3.0f) < 0.00001f,
+                                "Multiple writes before a read publish the final values");
+        }
+        {
             World sampleWorld;
             auto& sample = sampleWorld.GetScene();
             auto data = sample.CreateEntity("Data Driven Rotator");
-            data.AddComponent<Transform>();
+
             data.AddComponent<RotateSpeed>();
             data.AddComponent<MeshRenderer>();
             auto scripted = sample.CreateEntity("Script Rotator");
-            scripted.AddComponent<Transform>();
+
             scripted.AddComponent<MeshRenderer>();
             scripted.AddScript<RotateSelf>();
             sampleWorld.AddSystem<RotateSystem>();
             Time::Advance(1.0f / 60.0f);
             sampleWorld.Update();
             const auto expected = glm::angleAxis(glm::radians(1.5f), glm::vec3(0.0f, 1.0f, 0.0f));
-            TestRunner::Require(glm::length(data.GetComponent<Transform>().rotation - expected) < 0.00001f && glm::length(scripted.GetComponent<Transform>().rotation - expected) < 0.00001f,
+            TestRunner::Require(glm::length(data.GetComponent<Transform>().GetLocalRotation() - expected) < 0.00001f &&
+                                    glm::length(scripted.GetComponent<Transform>().GetLocalRotation() - expected) < 0.00001f,
                                 "Data/System and Script paths rotate independent entities by the same deltaTime");
-            TestRunner::Require(!data.GetComponent<Transform>().dirty && !scripted.GetComponent<Transform>().dirty, "Built-in TransformSystem consumes dirty state after updates");
-            TestRunner::Require(std::abs(data.GetComponent<Transform>().localToWorld[0][0] - std::cos(glm::radians(1.5f))) < 0.00001f, "TransformSystem publishes the derived matrix");
+            TestRunner::Require(std::abs(data.GetComponent<Transform>().GetLocalToWorld()[0][0] - std::cos(glm::radians(1.5f))) < 0.00001f, "The matrix reflects the updated rotation");
             data.SetActive(false);
             scripted.SetActive(false);
             Time::Advance(0.5f);
             sampleWorld.Update();
-            TestRunner::Require(glm::length(data.GetComponent<Transform>().rotation - expected) < 0.00001f && glm::length(scripted.GetComponent<Transform>().rotation - expected) < 0.00001f,
+            TestRunner::Require(glm::length(data.GetComponent<Transform>().GetLocalRotation() - expected) < 0.00001f &&
+                                    glm::length(scripted.GetComponent<Transform>().GetLocalRotation() - expected) < 0.00001f,
                                 "Both gameplay paths respect Entity active state");
-            data.RemoveComponent<Transform>();
+            data.RemoveComponent<MeshRenderer>();
             scripted.SetActive(true);
             Time::Advance(1.0f / 60.0f);
             sampleWorld.Update();
             const auto twice = glm::angleAxis(glm::radians(3.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-            TestRunner::Require(glm::length(scripted.GetComponent<Transform>().rotation - twice) < 0.00001f, "Script reacquires its Transform after another component's removal");
-            scripted.RemoveComponent<Transform>();
+            TestRunner::Require(glm::length(scripted.GetComponent<Transform>().GetLocalRotation() - twice) < 0.00001f, "Script continues rotating after an optional component removal");
+            TestRunner::RequireThrows([&] { scripted.RemoveComponent<Transform>(); }, "A script owner's Transform cannot be removed");
             Time::Advance(0.1f);
             sampleWorld.Update();
-            TestRunner::Require(scripted.HasScript<RotateSelf>(), "Script handles an absent optional Transform without a stale pointer");
+            TestRunner::Require(scripted.HasScript<RotateSelf>(), "Script remains attached after rejected Transform removal");
             TestRunner::RequireThrows([&] { sampleWorld.AddSystem<RotateSystem>(); }, "Systems cannot be registered after the first Update");
         }
 
@@ -995,7 +1022,7 @@ private:
         World sceneWorld;
         auto& scene = sceneWorld.GetScene();
         auto entity = scene.CreateEntity();
-        entity.AddComponent<Transform>();
+
         entity.AddScript<ProbeScript<0>>(script);
         sceneWorld.AddSystem<ProbeSystem<0>>(SystemPhase::PreUpdate, pre);
         sceneWorld.AddSystem<ProbeSystem<1>>(SystemPhase::Update, update);
@@ -1020,8 +1047,7 @@ private:
             if (event == "Update")
             {
                 checkSnapshot();
-                entity.GetComponent<Transform>().position.x = 3.0f;
-                entity.GetComponent<Transform>().dirty = true;
+                entity.GetComponent<Transform>().SetLocalPosition({ 3.0f, 0.0f, 0.0f });
             }
         };
         script.action = [&](ScriptComponent& owner, const std::string_view event)
@@ -1030,9 +1056,15 @@ private:
             {
                 checkSnapshot();
             }
+            if (event == "Update")
+            {
+                auto& transform = owner.GetEntity().GetComponent<Transform>();
+                transform.SetLocalPosition({ 2.0f, 0.0f, 0.0f });
+                TestRunner::Require(transform.GetLocalToWorld()[3][0] == 2.0f, "Script reads its transform change immediately");
+            }
             if (event == "Late")
             {
-                TestRunner::Require(owner.GetEntity().GetComponent<Transform>().position.x == 3.0f, "Script LateUpdate sees user Update-system writes");
+                TestRunner::Require(owner.GetEntity().GetComponent<Transform>().GetLocalToWorld()[3][0] == 3.0f, "Script LateUpdate sees user Update-system writes");
             }
             if (event == "Destroy")
             {
@@ -1055,7 +1087,7 @@ private:
         sceneWorld.Update();
         TestRunner::Require(snapshotReads == 5, "Both script stages and all system phases read the frame snapshot");
         Expect(events, { "A.OnCreate", "A.Enable", "A.Start", "Pre.Update", "A.Update", "Update.Update", "A.Late", "Late.Update" }, "Fixed phases interleave scripts and user systems explicitly");
-        TestRunner::Require(entity.GetComponent<Transform>().localToWorld[3][0] == 3.0f, "Derived transforms are ready after all LateUpdate phases");
+        TestRunner::Require(entity.GetComponent<Transform>().GetLocalToWorld()[3][0] == 3.0f, "The matrix reflects writes after all LateUpdate phases");
         events.clear();
         sceneWorld.Shutdown();
         Expect(events, { "A.Disable", "A.Destroy", "Late.Destroy", "Update.Destroy", "Pre.Destroy" }, "Shutdown closes scripts before systems in reverse registration order");
@@ -1072,7 +1104,7 @@ private:
             World world;
             auto& scene = world.GetScene();
             auto survivor = scene.CreateEntity();
-            survivor.AddComponent<Transform>();
+
             auto removedEntity = scene.CreateEntity();
             removedEntity.AddScript<ProbeScript<0>>(removed);
             world.AddSystem<ProbeSystem<0>>(SystemPhase::LateUpdate, system);
@@ -1083,13 +1115,11 @@ private:
                 auto& transform = survivor.GetComponent<Transform>();
                 if (event == "Update")
                 {
-                    transform.position.x = 3.0f;
-                    transform.dirty = true;
+                    transform.SetLocalPosition({ 3.0f, 0.0f, 0.0f });
                 }
                 if (event == "Destroy" && shutdownDuringCleanup)
                 {
-                    TestRunner::Require(transform.position.x == 7.0f && transform.localToWorld[3][0] == 0.0f && transform.dirty,
-                                        "Shutdown skips derived updates after finishing the requested cleanup batch");
+                    TestRunner::Require(transform.GetLocalPosition().x == 8.0f && transform.GetLocalToWorld()[3][0] == 8.0f, "Shutdown reads the latest transform after cleanup");
                     TestRunner::Require(removed.releases == 1 && !removedEntity.IsValid(), "Cleanup releases its batch before closing user systems");
                 }
             };
@@ -1098,11 +1128,12 @@ private:
                 if (event == "Destroy")
                 {
                     auto& transform = survivor.GetComponent<Transform>();
-                    TestRunner::Require(transform.position.x == 3.0f && transform.localToWorld[3][0] == 0.0f, "Cleanup observes current TRS before the frame's derived-matrix refresh");
-                    transform.position.x = 7.0f;
-                    transform.dirty = true;
+                    TestRunner::Require(transform.GetLocalPosition().x == 3.0f && transform.GetLocalToWorld()[3][0] == 3.0f, "Cleanup reads the latest transform from the system");
+                    transform.SetLocalPosition({ 7.0f, 0.0f, 0.0f });
+                    TestRunner::Require(transform.GetLocalToWorld()[3][0] == 7.0f, "Cleanup reads its transform change immediately");
                     if (shutdownDuringCleanup)
                     {
+                        transform.SetLocalPosition({ 8.0f, 0.0f, 0.0f });
                         world.Shutdown();
                     }
                 }
@@ -1117,8 +1148,7 @@ private:
             }
             else
             {
-                TestRunner::Require(survivor.GetComponent<Transform>().localToWorld[3][0] == 7.0f && !survivor.GetComponent<Transform>().dirty,
-                                    "Cleanup changes to a surviving Transform reach the same frame's derived matrix");
+                TestRunner::Require(survivor.GetComponent<Transform>().GetLocalToWorld()[3][0] == 7.0f, "Cleanup changes remain visible on the surviving Transform");
                 scene.DestroyEntity(survivor);
                 system.action = {};
                 Time::Advance(0.0f);

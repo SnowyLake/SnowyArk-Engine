@@ -23,6 +23,7 @@
 
 #include <Runtime/Application/Application.h>
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 #include <Runtime/Core/Path.h>
 #include <Runtime/Core/Time.h>
 #include <Runtime/GAL/CleanupWait.h>
@@ -172,7 +173,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     auto sceneWorld = std::make_unique<World>();
     auto& scene = sceneWorld->GetScene();
     auto model = scene.CreateEntity("GPU model");
-    model.AddComponent<Transform>();
+
     model.AddComponent<MeshRenderer>();
     Time::Advance(0.0f);
     sceneWorld->Update();
@@ -231,7 +232,7 @@ void TestRunner::RunGpuResourceChecks(Window& window)
     mixedFilter = device->CreateSampler({ .minFilter = Filter::Nearest, .magFilter = Filter::Linear, .addressV = SamplerAddressMode::ClampToEdge });
     Require(mixedFilter != nullptr && mixedFilter->GetDesc().minFilter == Filter::Nearest && mixedFilter->GetDesc().magFilter == Filter::Linear, "Min and mag filters are independent");
     anisotropic = device->CreateSampler({ .maxAnisotropy = (std::numeric_limits<float>::max)() });
-    Require(anisotropic != nullptr && std::isfinite(anisotropic->GetDesc().maxAnisotropy) && anisotropic->GetDesc().maxAnisotropy >= 1.0f &&
+    Require(anisotropic != nullptr && Math::IsFinite(anisotropic->GetDesc().maxAnisotropy) && anisotropic->GetDesc().maxAnisotropy >= 1.0f &&
                 anisotropic->GetDesc().maxAnisotropy < (std::numeric_limits<float>::max)(),
             "Anisotropy is clamped to hardware support");
     RequireThrows([&] { device->CreateSampler({ .minFilter = static_cast<Filter>(-1) }); }, "Invalid min filter is rejected");
@@ -405,11 +406,10 @@ void TestRunner::RunGpuResourceChecks(Window& window)
         const auto slot = commandBuffer->GetFrameIndex();
         Require(slot < device->GetFrameCount(), "Frame slot is within resource allocation");
         auto& transform = model.GetComponent<Transform>();
-        transform.rotation = glm::angleAxis(glm::radians(static_cast<float>(rendered) * 22.5f), glm::vec3(0.0f, 0.0f, 1.0f));
-        transform.dirty = true;
+        transform.SetLocalRotation(glm::angleAxis(glm::radians(static_cast<float>(rendered) * 22.5f), glm::vec3(0.0f, 0.0f, 1.0f)));
         Time::Advance(0.0f);
         sceneWorld->Update();
-        const auto transforms = RenderTransforms::Create(transform.localToWorld, swapChain->GetExtent());
+        const auto transforms = RenderTransforms::Create(transform.GetLocalToWorld(), swapChain->GetExtent());
         uniformBuffers.at(slot)->Write(std::as_bytes(std::span { &transforms, 1 }));
         RequireThrows([&] { commandBuffer->SetResourceSet(*resourceSets.at(slot)); }, "Pipeline binding does not leak across recordings");
         commandBuffer->SetPipeline(*otherPipeline);
@@ -615,6 +615,8 @@ int main(const int argc, char* argv[])
     TestRunner::RunImageChecks();
     TestRunner::RunMeshChecks();
     TestRunner::RunSceneChecks();
+    TestRunner::RunHierarchyChecks();
+    TestRunner::RunMathChecks();
     TestRunner::RunSceneRenderChecks();
     TestRunner::RunSceneEditorChecks();
     TestRunner::RunEditorCameraChecks();

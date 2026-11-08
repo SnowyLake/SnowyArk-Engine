@@ -1,7 +1,6 @@
 #include <Runtime/Mesh/MeshData.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +13,7 @@
 #include <tiny_obj_loader.h>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 
 namespace SnowyArk
 {
@@ -89,7 +89,7 @@ MeshData MeshData::LoadObj(const std::filesystem::path& path)
                 .position = { attributes.vertices[position], attributes.vertices[position + 1], attributes.vertices[position + 2] },
                 .uv = { attributes.texcoords[uv], 1.0f - attributes.texcoords[uv + 1] },
             };
-            if (!std::isfinite(vertex.position.x) || !std::isfinite(vertex.position.y) || !std::isfinite(vertex.position.z) || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y))
+            if (!Math::IsFinite(vertex.position) || !Math::IsFinite(vertex.uv))
             {
                 Log::Fatal("OBJ positions and UVs must be finite: {}", path.string());
             }

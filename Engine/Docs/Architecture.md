@@ -14,9 +14,9 @@
 
 本文说明当前实现的模块职责, 调用流程与依赖边界, 供使用和扩展引擎时查阅. 当前实现是 Windows 单窗口渲染引擎和轻量编辑器入口. Vulkan 后端支持静态几何上传, `Uniform` 与采样纹理, 离屏颜色和深度附件, 显式资源依赖, 面剔除, straight-alpha 混合及深度比较. 示例从 OBJ 加载模型, 绘制到离屏目标后采样合成到 swapchain, 最后叠加 ImGui 面板.
 
-`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. `Time` 集中管理全局游戏时间, 系统和脚本通过静态方法读取当前步长与累计时间. `Transform`, `MeshRenderer` 和 `ScriptComponent` 共享 `Component` 基类及实体归属接口; metadata 内嵌于各自实例, 组件复制处理 Info 外的数据, 复制构造重置身份而复制赋值保留目标身份. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为.
+`Application` 拥有 `World`, 由 World 管理唯一的 EnTT `Scene`, 推进脚本和系统, 再由 `RenderPipeline` 根据 `Entity` 的 `Transform` 绘制多个对象. 每个 Entity 默认拥有不可移除的 Transform. Scene 同步维护父子层级, 脚本世界查询即时正确, TransformSystem 在帧末按父先子后顺序批量更新. 局部与世界欧拉角 API 使用角度制和 Unity 的 Z → X → Y 顺序, Inspector 使用每个 Transform 的显示提示保持连续编辑. 变换与重挂契约见 [Transform](Transform.md). `Time` 集中管理全局游戏时间, 系统和脚本通过静态方法读取当前步长与累计时间. `Transform`, `MeshRenderer` 和 `ScriptComponent` 共享 `Component` 基类及实体归属接口; metadata 内嵌于各自实例, 组件复制处理 Info 外的数据, 复制构造重置身份而复制赋值保留目标身份. 实体名称通过 `Entity::GetName` / `SetName` 访问, 与生命周期状态一同保存在 Scene 内部的 `EntityInfo` 中; Tag 和 LayerMask 仅预留存储, 尚未接入使用接口或筛选行为.
 
-编辑器提供可停靠的 Hierarchy, Scene, Inspector 和 Console 面板, 支持相机导航和 Transform Gizmo. 可以新建, 选择和删除实体, 即时编辑名称, Active 和 Transform, 添加或移除 Transform 与 MeshRenderer. 示例显示三个共享 Viking room 资源的对象, 均由用户手动编辑. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 父子层级, 场景持久化, Undo, 通用反射, 多资产与材质系统和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
+编辑器提供可停靠的 Hierarchy, Scene, Inspector 和 Console 面板, 支持相机导航和 Transform Gizmo. 可以新建, 选择和删除实体, 即时编辑名称, Active 和 Transform, 通过 Hierarchy 创建子实体和拖放重挂, 添加或移除 MeshRenderer. 示例显示三个共享 Viking room 资源的对象: 中间的 Parent room 为父节点, Left child 和 Right child 为子节点. 选中父节点并修改它的变换, 可观察两个子节点随动; 单独修改子节点只影响自身. `World` 与 `Scene` 只处理 CPU 数据, 可以脱离应用独立运行. 多场景, 场景持久化, Undo, 通用反射, 多资产与材质系统和 RenderGraph 尚未实现. 对象契约见 [场景与对象模型](ObjectModel.md), 后端范围与资源契约见 [GAL](GAL.md).
 
 ## 模块与构建边界
 
@@ -33,12 +33,12 @@ Runtime 的职责划分:
 
 | 模块 | 职责 |
 | --- | --- |
-| `Core` | 日志, 全局游戏时间与可执行文件路径 |
+| `Core` | 日志, 全局游戏时间, 可执行文件路径和 [Math 共享数学接口](Math.md) |
 | `Platform` | 窗口, 事件和原生窗口信息; Windows 实现使用 GLFW |
 | `Application` | 拥有唯一 `World` 和渲染子系统, 组织模拟, 帧推进和关闭 |
 | `World` | `World` 运行时调度与关闭, `System` 契约, `Scene` 实体与组件存储, `Entity` 属性接口与内部 `EntityInfo`, `Component` 与内嵌 `ComponentInfo` 元数据, 结构修改提交 |
 | `Scripting` | `ScriptComponent` 行为契约与 `ScriptComponentInfo` 运行状态, `ScriptContainer` 实例存储与 `ScriptSystem` 生命周期执行 |
-| `Transform` | `Transform` 空间变换数据与 `TransformSystem` 派生矩阵更新 |
+| `Transform` | `Transform` 局部与世界变换, `TransformSystem` 失效传播与父先子后的缓存更新 |
 | `GAL` | 后端无关的资源与命令接口, 不抛异常的 GPU 关闭等待; `GAL/Vulkan` 实现 Vulkan 资源和同步 |
 | `Rendering` | `MeshRenderer` 渲染组件, `RenderPipeline` 场景提取与模型/合成 pass, `RenderTransforms` Uniform 数据 |
 | `Shader`, `Texture`, `Mesh` | SPIR-V 加载, RGBA8 解码和 CPU 网格导入, 见 [资产约定](Assets.md) |
@@ -57,7 +57,7 @@ Runtime 的职责划分:
 
 [`Application::Initialize`](../Source/Runtime/Application/Application.h) 创建含一个空 `Scene` 的 `World`; 调用方通过 `GetWorld()` 注册系统, 通过 `GetWorld().GetScene()` 建立实体和脚本. Editor 在推进 Time 后, 调用 `Tick` 前构建 UI, 将属性修改写回选中的实体, 并取得 Scene 内容区矩形与相机矩阵. 每次 `Tick` 按以下顺序执行:
 
-1. `World::Update()` 执行脚本和系统, 完成本批删除清理后更新派生矩阵; 关闭请求及回调内数据有效期见 [系统调度](ObjectModel.md#系统调度).
+1. `World::Update()` 执行脚本和系统, 完成本批删除清理后由 TransformSystem 刷新存活层级; 关闭请求及回调内数据有效期见 [系统调度](ObjectModel.md#系统调度).
 2. 处理窗口尺寸并调用 `BeginFrame`, 等待当前帧槽和 acquire 图像. 不可绘制或无可用帧时到此返回, 已完成的场景更新仍有效.
 3. 按 Scene 区域的宽高更新当前槽附件, 提取本帧可渲染对象并更新每对象 `Uniform`, 将模型绘制到局部原点的离屏颜色/深度附件. 没有 Scene 输出回调时先将 `sceneViewport` 裁剪到 swapchain 范围.
 4. 场景区域非空时将颜色图转换为采样状态. 有 Scene 输出回调时交出当前槽纹理; 否则在 swapchain 的 color-only pass 中按裁剪后的 viewport/scissor 合成. 最后执行 `drawOverlay`.
@@ -81,19 +81,19 @@ Scene 内容区按 `DisplayFramebufferScale` 换算为 framebuffer 像素, 离�
 
 顶部菜单为 File, Edit, Window 和 Help. File / Exit 经编辑器主循环正常关闭, Edit / Deselect 清空选择. 新建, 打开, 保存场景和 Undo / Redo 尚未实现, 菜单项保持禁用. Help 显示引擎名称.
 
-Scene 工具栏及快捷键 `Q` / `W` / `E` / `R` 分别选择无 Gizmo, 移动, 旋转和缩放. 快捷键要求 Scene 获得键盘焦点, 且没有文本输入, 活动控件, 弹窗或其他修饰键占用. 选中带 Transform 的实体后, Gizmo 使用局部轴; 按住 Ctrl 吸附, 平移步长为 0.5 场景单位, 旋转步长为 45 度, 缩放步长为相对拖拽起点的 0.5 倍率, 不按绝对 scale 数值吸附. 平移和旋转仅写回对应分量, 保留零或负缩放; 旋转写回归一化四元数. 缩放保留各轴符号, 任一轴为零时暂时禁用缩放 Gizmo, Scene 提示先在 Inspector 修正.
+Scene 工具栏及快捷键 `Q` / `W` / `E` / `R` 分别选择无 Gizmo, 移动, 旋转和缩放. 快捷键要求 Scene 获得键盘焦点, 且没有文本输入, 活动控件, 弹窗或其他修饰键占用. 选中实体后, Gizmo 使用世界四元数定义的旋转基; 按住 Ctrl 吸附, 平移步长为 0.5 场景单位, 旋转步长为 45 度, 缩放步长为相对拖拽起点的 0.5 倍率, 不按绝对 scale 数值吸附. 平移和旋转通过世界接口写回对应分量, 缩放编辑局部数值并保留零或负缩放; 旋转写回归一化四元数. 缩放保留各轴符号, 任一轴为零时暂时禁用缩放 Gizmo, Scene 提示先在 Inspector 修正.
 
 在 Scene 图像上按住 Alt + 鼠标左键环绕, 鼠标中键平移, Alt + 鼠标右键或滚轮缩放. 手势开始后可拖出视口并持续至释放; 失焦或隐藏 Scene 会取消手势. 编辑器相机采用右手系和 Z 轴向上, 不改变场景实体的 Transform. 场景拾取和运行时相机组件尚未实现.
 
-Hierarchy 是平面实体列表, 包含没有 Transform 和 inactive 的存活实体, 隐藏已请求销毁的实体. 单击选择, 单击列表空白处清空选择. 空白处右键的 Create Empty Entity 在遍历结束后创建并选中空实体, 默认不带 Transform 或 MeshRenderer. 实体行的右键菜单选中对应对象, Delete Entity 请求延迟销毁并立即清空选择, 随后的 World 更新完成清理. 空名称显示为 `(Unnamed)`, inactive 名称弱化显示, 仍可选择和重新启用. 选择仅保存 `Entity`, 每帧由当前 Scene 校验归属, 代际和销毁状态, 并重新查询组件. 场景关闭或更换前调用 `ClearSelection`, 不跨帧保存组件指针或名称 view. 控件 ID 使用实体句柄, 名称中的 `##` 按普通文字显示.
+Hierarchy 按父子关系显示树, 隐藏已请求销毁的实体. 单击选择, 单击空白处清空选择. 空白处右键 Create Empty Entity 创建带默认 Transform 的根实体, 节点菜单 Create Child 创建子实体. 拖到节点上以 KeepWorld 重挂, 拖到空白处成为根; 无法保留世界变换时保持原状态并记录 warning. 所有层级操作在遍历结束后提交. Delete Entity 请求销毁整棵子树, pending 选择立即清空, 随后的 World 更新完成清理. 空名称显示为 `(Unnamed)`, 层级 inactive 名称弱化显示, 自身 Active 仍可编辑. 选择只保存 Entity, 每帧校验归属、代际和销毁状态; 不跨帧保存组件指针或名称 view. 控件 ID 使用实体句柄, 名称中的 `##` 按普通文字显示.
 
-Inspector 的名称输入使用动态字符串并即时调用 `SetName`, 允许空名, 重名和长名称; 复选框即时调用 `SetActive`. 存在 Transform 时显示 Position, Rotation 和 Scale, 每行左侧为对齐的属性名, 右侧三个轴控件等宽排列. 每个控件由 XYZ 按钮和紧贴其右侧的数值框组成, 数值可拖动或 Ctrl+单击键入, 默认显示两位小数. 点击轴按钮将该分量复位, Position / Rotation 为 0, Scale 为 1. 窄栏无法容纳三个轴控件时, XYZ 在属性右侧纵向排列. 数值编辑或轴复位后写回并标脏, 拒绝 NaN / Inf, 允许零缩放和负缩放. 编辑发生在 `World::Update` 前, 派生矩阵在当前帧更新.
+Inspector 的名称输入使用动态字符串并即时调用 `SetName`, 允许空名, 重名和长名称; 复选框即时调用 `SetActive`. Transform 始终显示局部 Position, Rotation 和 Scale, 每行左侧为对齐的属性名, 右侧三个轴控件等宽排列. 每个控件由 XYZ 按钮和紧贴其右侧的数值框组成, 数值可拖动或 Ctrl+单击键入, 默认显示两位小数. 点击轴按钮将该分量复位, Position / Rotation 为 0, Scale 为 1. 窄栏无法容纳三个轴控件时, XYZ 在属性右侧纵向排列. 数值编辑或轴复位后通过 Transform setter 写回并自动标脏, 拒绝 NaN / Inf, 允许零缩放和负缩放. 编辑发生在 `World::Update` 前, 后续读取矩阵时即可取得修改后的结果.
 
-Add Component 仅列出当前实体缺少的 Transform 和 MeshRenderer, 添加后关闭菜单; 两者已有时显示不可操作的提示. 各组件标题右侧的 `...` 菜单提供 Remove Component, 展开和折叠状态均可使用. 菜单 ID 按实体和组件隔离, 移除发生在该组件内容绘制结束后, 不保留组件引用. 重新添加 Transform 使用默认值并重置 Euler 输入缓存. MeshRenderer 显示内置 Viking room 模型, 没有资源选择字段; 缺少 Transform 时提示添加, 只有同时具备两者的 active 实体才参与场景绘制.
+Add Component 仅列出缺少的 MeshRenderer, 已有时显示不可操作的提示. MeshRenderer 标题右侧的 `...` 菜单提供 Remove Component, 展开和折叠状态均可使用. Transform 固定存在, 不提供添加或移除入口. MeshRenderer 显示内置 Viking room 模型, 没有资源选择字段; active 层级中带 MeshRenderer 的实体参与绘制.
 
 Console 显示引擎日志历史, 包括启动日志和对象选择记录. Clear 清空历史, Copy 复制当前筛选后的消息, Filter 按大小写敏感的子串匹配, Options 中可切换 Auto-scroll. 自动滚动只在原先位于底部且有新日志时跟随; 向上翻阅时保留位置. 日志无变化时复用快照, 有变化时复制有界历史; 复制文本只在点击 Copy 时拼接. 轴控件布局参考 [Hazel 的 DrawVec3Control](https://github.com/TheCherno/Hazel/blob/1feb70572fa87fa1c4ba784a2cfeada5b4a500db/Hazelnut/src/Panels/SceneHierarchyPanel.cpp), 对象和组件菜单从同文件适配, 来源与修改说明见 [Hazel 声明](../ThirdParty/Hazel/NOTICE.txt). Console 交互参考 [Dear ImGui 示例](https://github.com/ocornut/imgui/blob/v1.92.8/imgui_demo.cpp), 实现使用本项目的数据与控件接口.
 
-Rotation 显示角度, 内部保存归一化四元数, 转换采用 GLM 的 `qZ * qY * qX` 顺序; 坐标仍是右手系, Z 轴向上. Euler 缓存保留当前选择下输入的整圈数, 不在每帧重新分解自身写入的四元数. 外部旋转变化且控件空闲时重新同步; 切换选择后允许显示等价的规范角度. 相关矩阵约定见 [顶点与矩阵](Assets.md#顶点与矩阵).
+Rotation 显示局部欧拉角, 使用角度制和 Unity 的 Z → X → Y 顺序, 内部仍保存归一化四元数. 控件空闲时同步 Transform 的 Euler hint, 切换选择后保留各对象的多圈输入, 外部旋转变化时选择接近历史显示的等价角度. 具体契约与奇异点限制见 [欧拉角与连续显示](Transform.md#欧拉角与连续显示); 坐标仍采用 [右手系和 Z 轴向上](Assets.md#顶点与矩阵).
 
 属性修改仅保留在当前内存场景, 关闭程序后不保存. 使用 ImGui 默认字体, 未配置完整中文字符集.
 
@@ -118,7 +118,8 @@ GLFW/Vulkan 回调不允许异常越过 ABI 边界. ImGui 官方 Vulkan backend 
 ## 依赖规则
 
 - `Core` 不依赖其他引擎模块; `Texture` 中的 `ImageData` 与 `Mesh` 中的 `MeshData` 只拥有 CPU 数据, 不依赖 GAL.
-- `World`, `Scripting` 和 `Transform` 共同实现 CPU 对象运行机制, 使用 Core, EnTT 和 GLM, 不依赖 `Application`, GAL 或 Editor. `World` 调度脚本和变换更新, 脚本通过 `Entity` / `Scene` 访问对象; 目录拆分不表示三者是独立编译模块. 暂停策略由外层主循环决定, 不以 `BeginFrame` 成功为前提.
+- `Math` 位于 Core, 使用 GLM 和同模块的错误报告, 不依赖 World, Transform 或 Editor. Time 和其他模块统一调用 `Math::IsFinite` 检查标量及复合值. Transform 自身维护局部与世界状态、层级和显示提示. 接口范围见 [数学接口与 GLM](Math.md).
+- `World`, `Scripting` 和 `Transform` 共同实现 CPU 对象运行机制, 使用 Core, EnTT 和 GLM, 不依赖 `Application`, GAL 或 Editor. `World` 调度脚本、用户系统和帧末 TransformSystem, Transform 查询也可即时更新缓存; 脚本通过 `Entity` / `Scene` 访问对象; 目录拆分不表示三者是独立编译模块. 暂停策略由外层主循环决定, 不以 `BeginFrame` 成功为前提.
 - `Rendering` 中的 `RenderPipeline` 从 `Scene` 查询 `MeshRenderer` 与 `Transform`, 只通过 GAL 录制, 可使用 Shader/Texture/Mesh, 不 include Vulkan 后端. `RenderTransforms` 包含渲染 Uniform 布局及视图/投影数据, 归属 Rendering; 实体的空间变换及其更新归属 Transform.
 - 产品 Vulkan 类型只出现在 `Runtime/GAL/Vulkan/`; `GALDevice.cpp` 仅在工厂边界引用后端类型. 测试原生探针隔离在 `Tests/GAL/Vulkan/`, 不为测试扩充公开 GAL.
 - 平台类型留在平台实现目录, 窗口测试留在 `Tests/Platform/Windows/`.

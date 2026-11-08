@@ -7,8 +7,8 @@
 
 #include <Runtime/Core/Log.h>
 #include <Runtime/Scripting/ScriptComponent.h>
+#include <Runtime/Transform/Transform.h>
 #include <Runtime/World/Component.h>
-#include <Runtime/World/EntityInfo.h>
 #include <Runtime/World/Scene.h>
 
 namespace SnowyArk
@@ -28,6 +28,11 @@ void Entity::SetName(const std::string_view name)
 {
     GetRegistryForRead();
     m_Scene->SetName(*this, name);
+}
+
+Transform& Entity::GetTransform() const
+{
+    return GetComponent<Transform>();
 }
 
 void Entity::SetActive(const bool active)

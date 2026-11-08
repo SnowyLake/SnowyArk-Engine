@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <typeindex>
 #include <utility>
+#include <vector>
 
 #include <entt/entity/component.hpp>
 #include <entt/entity/entity.hpp>
@@ -22,6 +25,7 @@ struct ScriptComponentInfo;
 class ScriptComponent;
 class ScriptContainer;
 struct EntityInfo;
+struct Transform;
 
 /// Non-owning handle. The Scene must outlive every use, including IsValid; pending destruction remains valid until cleanup.
 class Entity
@@ -45,6 +49,9 @@ public:
 
     /// Copies the name without structural changes. Rejects invalid/pending entities and a closing or faulted World.
     void SetName(std::string_view name);
+
+    /// Every live entity owns a Transform. It cannot be removed or replaced through component storage APIs.
+    Transform& GetTransform() const;
 
     /// Structural changes require an idle Scene or a queued structural-change callback.
     template <typename T, typename... Args>
@@ -99,7 +106,14 @@ public:
     void RemoveComponent()
     {
         ValidatePublicComponent<T>();
-        GetRegistryForMutation().remove<T>(m_Handle);
+        if constexpr (std::is_same_v<std::remove_cv_t<T>, Transform>)
+        {
+            Log::Fatal("Every entity requires a Transform; it cannot be removed.");
+        }
+        else
+        {
+            GetRegistryForMutation().remove<T>(m_Handle);
+        }
     }
 
     /// One instance per exact concrete type. Immediately queryable, but additions during Update begin their lifecycle next frame.
@@ -138,7 +152,7 @@ public:
     void SetActive(bool active);
     bool IsActiveSelf() const;
 
-    /// The first version has no hierarchy; this equals activeSelf for a live, non-pending entity.
+    /// True only when this entity and every ancestor are active and not pending destruction.
     bool IsActiveInHierarchy() const;
     bool IsValid() const;
     bool IsDestroyRequested() const;
@@ -170,6 +184,24 @@ private:
         static_assert(!std::is_same_v<std::remove_cv_t<T>, ComponentInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptComponentInfo>, "Component metadata is internal.");
         static_assert(!std::is_same_v<std::remove_cv_t<T>, EntityInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptContainer>, "Scene owns internal components.");
     }
+};
+
+/// Scene-owned entity properties; accessed through Entity's property API.
+struct EntityInfo
+{
+    friend class Entity;
+    friend class Scene;
+    friend class ScriptSystem;
+
+private:
+    std::string m_Name;
+    // Reserved metadata; no tag lookup or layer filtering is implemented yet.
+    std::string m_Tag;
+    uint32_t m_LayerMask = 1u;
+    bool m_ActiveSelf = true;
+    bool m_DestroyRequested = false;
+    Entity m_Parent;
+    std::vector<Entity> m_Children;
 };
 
 }

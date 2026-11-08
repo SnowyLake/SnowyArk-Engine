@@ -216,7 +216,7 @@ void RenderPipeline::CollectModels(const Scene& scene, std::vector<glm::mat4>& m
     {
         if (scene.IsActive(handle))
         {
-            models.push_back(view.get<const Transform>(handle).localToWorld);
+            models.push_back(view.get<const Transform>(handle).GetLocalToWorld());
         }
     }
 }

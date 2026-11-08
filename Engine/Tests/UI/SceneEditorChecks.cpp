@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <TestRunner.h>
+#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -39,9 +40,9 @@ void TestRunner::RunSceneEditorChecks()
     World world;
     auto& scene = world.GetScene();
     auto first = scene.CreateEntity("Room##literal");
-    first.AddComponent<Transform>();
+
     auto peer = scene.CreateEntity("Room##literal");
-    peer.AddComponent<Transform>();
+
     auto plain = scene.CreateEntity();
     SceneEditor editor;
     const auto frame = [&]
@@ -87,7 +88,21 @@ void TestRunner::RunSceneEditorChecks()
         frame();
     };
     click(ImVec2(hierarchy->DC.CursorStartPos.x + 20.0f, hierarchy->DC.CursorStartPos.y + 5.0f));
-    Require(editor.m_Selected == plain, "Hierarchy can select an unnamed entity without Transform");
+    Require(editor.m_Selected == plain, "Hierarchy can select an unnamed entity");
+    for (const auto key : { ImGuiKey_Space, ImGuiKey_Enter })
+    {
+        click(ImVec2(hierarchy->DC.CursorStartPos.x + 20.0f, hierarchy->DC.CursorStartPos.y + 5.0f));
+        io.AddKeyEvent(ImGuiKey_DownArrow, true);
+        frame();
+        io.AddKeyEvent(ImGuiKey_DownArrow, false);
+        frame();
+        Require(editor.m_Selected == plain, "Hierarchy keyboard focus does not change selection before activation");
+        io.AddKeyEvent(key, true);
+        frame();
+        io.AddKeyEvent(key, false);
+        frame();
+        Require(editor.m_Selected == peer, "Space and Enter select the keyboard-focused Hierarchy entity");
+    }
     editor.Select(first);
     frame();
     const auto inputOrigin = inspector->DC.CursorStartPos;
@@ -125,8 +140,8 @@ void TestRunner::RunSceneEditorChecks()
     Time::Advance(0.0f);
     world.Update();
     const int selectedId = static_cast<int>(entt::to_integral(first.GetHandle()));
-    const auto componentId = ImHashStr("Transform", 0, ImHashData(&selectedId, sizeof(selectedId), inspector->IDStack.back()));
-    const auto tableId = ImHashStr("TransformFields", 0, componentId);
+    const auto selectedScope = ImHashData(&selectedId, sizeof(selectedId), inspector->IDStack.back());
+    const auto tableId = ImHashStr("TransformFields", 0, selectedScope);
     const auto* fields = context->Tables.GetByKey(tableId);
     Require(fields != nullptr, "Transform fields share a table for aligned labels and values");
     if (fields == nullptr)
@@ -151,34 +166,59 @@ void TestRunner::RunSceneEditorChecks()
         frame();
     };
     editNumber(0, 0, "2.5");
-    Require(transform.position.x == 2.5f && transform.dirty, "Position input writes the selected Transform and marks it dirty");
-    Time::Advance(0.0f);
-    world.Update();
-    Require(transform.localToWorld[3][0] == 2.5f && !transform.dirty, "Editor changes reach derived matrices in the next World update");
+    Require(transform.GetLocalPosition().x == 2.5f && transform.GetLocalToWorld()[3][0] == 2.5f, "Position input immediately updates the selected Transform matrix");
     editNumber(1, 2, "450");
-    Require(editor.m_RotationDegrees.z == 450.0f && std::abs(glm::dot(transform.rotation, glm::quat(glm::radians(glm::vec3(0.0f, 0.0f, 90.0f))))) > 0.9999f,
+    const auto quarterTurn = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    Require(editor.m_RotationDegrees.z == 450.0f && std::abs(glm::dot(transform.GetLocalRotation(), quarterTurn)) > 0.9999f,
             "Rotation input preserves whole turns while storing the equivalent normalized quaternion");
     frame();
-    Require(editor.m_RotationDegrees.z == 450.0f, "Idle frames do not re-decompose the editor's own quaternion");
-    transform.rotation = glm::quat(glm::radians(glm::vec3(15.0f, 0.0f, 0.0f)));
+    Require(editor.m_RotationDegrees.z == 450.0f, "Idle frames retain the Transform's Euler hint");
+    editor.Select(peer);
     frame();
-    Require(std::abs(editor.m_RotationDegrees.x - 15.0f) < 0.001f, "External rotation changes refresh the idle Euler cache");
+    editor.Select(first);
+    frame();
+    Require(editor.m_RotationDegrees.z == 450.0f, "Selecting another entity and returning preserves whole turns");
+    fields = context->Tables.GetByKey(tableId);
+    if (fields == nullptr)
+        return;
+
+    transform.SetLocalEulerAngles({ 0.0f, 0.0f, 90.0f });
+    frame();
+    const auto sameRotation = transform.GetLocalRotation();
+    transform.SetLocalEulerAngles({ 0.0f, 0.0f, 450.0f });
+    frame();
+    Require(std::abs(glm::dot(sameRotation, transform.GetLocalRotation())) > 0.9999f && editor.m_RotationDegrees.z == 450.0f,
+            "External Euler changes refresh the hint even when the orientation is unchanged");
+
+    editNumber(1, 0, "30");
+    editNumber(1, 1, "40");
+    editNumber(1, 2, "50");
+    const auto expectedRotation = glm::angleAxis(glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(glm::radians(30.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                                  glm::angleAxis(glm::radians(50.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    Require(std::abs(glm::dot(transform.GetLocalRotation(), expectedRotation)) > 0.9999f, "Inspector applies multi-axis Euler input in Unity ZXY order");
+
+    transform.SetLocalEulerAngles({ 0.0f, 0.0f, 359.0f });
+    frame();
+    transform.SetLocalRotation(glm::angleAxis(glm::radians(1.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
+    frame();
+    Require(std::abs(editor.m_RotationDegrees.z - 361.0f) < 0.001f, "External quaternion changes preserve continuity across the 360 degree boundary");
+    transform.SetLocalRotation(glm::angleAxis(glm::radians(15.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
+    frame();
+    Require(std::abs(editor.m_RotationDegrees.x - 15.0f) < 0.001f, "External rotation changes refresh the idle Euler hint");
     editNumber(2, 0, "-2");
     editNumber(2, 1, "0");
-    Require(transform.scale.x == -2.0f && transform.scale.y == 0.0f, "Scale editing accepts negative and zero values");
+    Require(transform.GetLocalScale().x == -2.0f && transform.GetLocalScale().y == 0.0f, "Scale editing accepts negative and zero values");
     editNumber(0, 1, "1e999");
     editNumber(1, 0, "1e999");
     editNumber(2, 2, "1e999");
-    Require(transform.position.y == 0.0f && std::abs(editor.m_RotationDegrees.x - 15.0f) < 0.001f && transform.scale.z == 1.0f,
+    Require(transform.GetLocalPosition().y == 0.0f && std::abs(editor.m_RotationDegrees.x - 15.0f) < 0.001f && transform.GetLocalScale().z == 1.0f,
             "Overflowing text input cannot write infinite position, rotation or scale values");
-    Require(peer.GetComponent<Transform>().position == glm::vec3(0.0f) && peer.GetComponent<Transform>().scale == glm::vec3(1.0f), "Editing one entity preserves peers with the same name");
-    Require(!SceneEditor::IsFinite({ std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f }) && !SceneEditor::IsFinite({ 0.0f, std::numeric_limits<float>::infinity(), 0.0f }) &&
-                SceneEditor::IsFinite({ -1.0f, 0.0f, 450.0f }),
-            "Numeric input validation rejects NaN and infinity without rejecting finite values");
+    Require(peer.GetComponent<Transform>().GetLocalPosition() == glm::vec3(0.0f) && peer.GetComponent<Transform>().GetLocalScale() == glm::vec3(1.0f),
+            "Editing one entity preserves peers with the same name");
     click(ImVec2(fields->Columns[1].WorkMinX + 5.0f, firstVectorY + 5.0f));
-    Require(transform.position.x == 0.0f, "Position axis button resets its value to zero");
+    Require(transform.GetLocalPosition().x == 0.0f, "Position axis button resets its value to zero");
     click(ImVec2(fields->Columns[1].WorkMinX + 5.0f, firstVectorY + 2.0f * vectorStep + 5.0f));
-    Require(transform.scale.x == 1.0f && transform.scale.y == 0.0f, "Scale axis button resets only its own value to one");
+    Require(transform.GetLocalScale().x == 1.0f && transform.GetLocalScale().y == 0.0f, "Scale axis button resets only its own value to one");
 
     const auto resizeInspector = [&](const float offset)
     {
@@ -204,7 +244,7 @@ void TestRunner::RunSceneEditorChecks()
     frame();
     io.AddKeyEvent(ImGuiKey_Enter, false);
     frame();
-    Require(transform.scale.y == 0.75f, "Stacked axis fields remain editable after resizing the Inspector");
+    Require(transform.GetLocalScale().y == 0.75f, "Stacked axis fields remain editable after resizing the Inspector");
     resizeInspector(-120.0f);
 
     Log::ClearHistory();
@@ -227,9 +267,6 @@ void TestRunner::RunSceneEditorChecks()
     frame();
     Require(editor.m_Console.m_Messages.size() == 1, "Console resumes capturing messages after Clear");
 
-    first.RemoveComponent<Transform>();
-    frame();
-    Require(editor.m_Selected == first, "Removing Transform preserves entity selection without retaining a component pointer");
     scene.DestroyEntity(first);
     frame();
     Require(editor.m_Selected.GetHandle() == entt::null, "Pending destruction clears selection before component cleanup");
@@ -240,6 +277,8 @@ void TestRunner::RunSceneEditorChecks()
     frame();
     Require(editor.m_Selected.GetHandle() == entt::null, "A recycled entity ID does not inherit selection");
     editor.Select(reused);
+    frame();
+    Require(editor.m_RotationDegrees == glm::vec3(0.0f), "A recycled entity ID does not inherit the previous entity's Euler hint");
     scene.DestroyEntity(reused);
     Time::Advance(0.0f);
     world.Update();
@@ -264,7 +303,7 @@ void TestRunner::RunSceneEditorChecks()
     click(ImVec2(hierarchy->Pos.x + 30.0f, hierarchy->Pos.y + hierarchy->Size.y - 30.0f), ImGuiMouseButton_Right);
     chooseMenuItem(0);
     auto created = editor.m_Selected;
-    Require(created.IsValid() && created.GetName() == "Empty Entity" && !created.HasComponent<Transform>() && !created.HasComponent<MeshRenderer>(),
+    Require(created.IsValid() && created.GetName() == "Empty Entity" && created.HasComponent<Transform>() && !created.HasComponent<MeshRenderer>(),
             "Hierarchy creates and selects an empty entity after enumeration");
     if (!created.IsValid())
     {
@@ -275,16 +314,12 @@ void TestRunner::RunSceneEditorChecks()
         frame();
         click(ImVec2((inspector->WorkRect.Min.x + inspector->WorkRect.Max.x) * 0.5f, inspector->DC.CursorMaxPos.y - ImGui::GetFrameHeight() * 0.5f));
     };
-    openAddComponent();
-    chooseMenuItem(1);
-    Require(created.HasComponent<MeshRenderer>() && !created.HasComponent<Transform>(), "Add Component can add MeshRenderer without silently adding Transform");
+    Require(created.GetTransform().GetEntity() == created && created.GetTransform().GetLocalPosition() == glm::vec3(0.0f), "A new entity owns a default Transform");
     openAddComponent();
     chooseMenuItem(0);
-    Require(created.HasComponent<Transform>() && created.GetComponent<Transform>().GetEntity() == created && created.GetComponent<Transform>().position == glm::vec3(0.0f),
-            "Add Component lists only missing types and binds a default Transform to its entity");
+    Require(created.HasComponent<MeshRenderer>() && created.HasComponent<Transform>(), "Add Component adds the optional MeshRenderer");
     openAddComponent();
-    chooseMenuItem(0);
-    Require(created.HasComponent<Transform>() && created.HasComponent<MeshRenderer>(), "Add Component does not add duplicates when all supported components exist");
+    Require(created.HasComponent<Transform>() && created.HasComponent<MeshRenderer>(), "The Add Component menu leaves existing components intact");
     io.AddKeyEvent(ImGuiKey_Escape, true);
     frame();
     io.AddKeyEvent(ImGuiKey_Escape, false);
@@ -293,10 +328,9 @@ void TestRunner::RunSceneEditorChecks()
 
     const auto createdId = static_cast<int>(entt::to_integral(created.GetHandle()));
     const auto createdScope = ImHashData(&createdId, sizeof(createdId), inspector->IDStack.back());
-    const auto createdTransformScope = ImHashStr("Transform", 0, createdScope);
     const auto createdRendererScope = ImHashStr("MeshRenderer", 0, createdScope);
     // Exercise the collision-prone state where neither header pushes an open tree-node ID.
-    inspector->StateStorage.SetInt(ImHashStr("Transform", 0, createdTransformScope), 0);
+    inspector->StateStorage.SetInt(ImHashStr("Transform", 0, createdScope), 0);
     inspector->StateStorage.SetInt(ImHashStr("MeshRenderer", 0, createdRendererScope), 0);
     frame();
     const float headerY = inspector->DC.CursorStartPos.y + ImGui::GetFrameHeight() + 2.0f * ImGui::GetStyle().ItemSpacing.y;
@@ -304,23 +338,26 @@ void TestRunner::RunSceneEditorChecks()
     click(ImVec2(menuX, headerY + ImGui::GetFrameHeightWithSpacing() + 5.0f));
     chooseMenuItem(0);
     Require(!created.HasComponent<MeshRenderer>() && created.HasComponent<Transform>(), "Collapsed MeshRenderer menu removes only MeshRenderer");
-    editor.m_RotationDegrees = glm::vec3(360.0f);
     click(ImVec2(menuX, headerY + 5.0f));
-    chooseMenuItem(0);
-    Require(!created.HasComponent<Transform>() && editor.m_Selected == created, "Collapsed Transform menu removes the component and preserves selection");
-    openAddComponent();
-    chooseMenuItem(0);
-    Require(created.HasComponent<Transform>() && editor.m_RotationDegrees == glm::vec3(0.0f), "Re-adding Transform resets the previous component's Euler edit cache");
+    Require(created.HasComponent<Transform>() && editor.m_Selected == created, "Transform remains present when its header is clicked");
 
     editor.Select(peer);
     frame();
-    click(ImVec2(hierarchy->DC.CursorStartPos.x + 20.0f, hierarchy->DC.CursorStartPos.y + 5.0f), ImGuiMouseButton_Right);
+    click(ImVec2(hierarchy->DC.CursorStartPos.x + 35.0f, hierarchy->DC.CursorStartPos.y + 5.0f), ImGuiMouseButton_Right);
     Require(editor.m_Selected == created, "Right-click selects the entity targeted by its context menu");
     chooseMenuItem(0);
-    Require(created.IsValid() && created.IsDestroyRequested() && editor.m_Selected.GetHandle() == entt::null, "Hierarchy deletion requests deferred cleanup and clears selection immediately");
+    const auto createdChild = editor.m_Selected;
+    Require(createdChild.IsValid() && createdChild.GetTransform().GetParent() == created && created.GetTransform().GetChildCount() == 1,
+            "Create Child selects the new entity and attaches it under its parent");
+    frame();
+    click(ImVec2(hierarchy->DC.CursorStartPos.x + 35.0f, hierarchy->DC.CursorStartPos.y + 5.0f), ImGuiMouseButton_Right);
+    Require(editor.m_Selected == created, "A parent remains selectable after creating a child");
+    chooseMenuItem(1);
+    Require(created.IsValid() && created.IsDestroyRequested() && createdChild.IsDestroyRequested() && editor.m_Selected.GetHandle() == entt::null,
+            "Hierarchy deletion requests subtree cleanup and clears selection immediately");
     Time::Advance(0.0f);
     world.Update();
-    Require(!created.IsValid() && peer.IsValid(), "World cleanup removes the deleted entity without touching peers");
+    Require(!created.IsValid() && !createdChild.IsValid() && peer.IsValid(), "World cleanup removes the deleted subtree without touching peers");
     frame();
     editor.Select(peer);
     world.Shutdown();

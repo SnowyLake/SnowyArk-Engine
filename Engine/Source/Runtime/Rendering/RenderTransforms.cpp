@@ -1,8 +1,7 @@
 #include <Runtime/Rendering/RenderTransforms.h>
 
-#include <cmath>
-
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 
 namespace SnowyArk
 {
@@ -23,15 +22,9 @@ RenderTransforms RenderTransforms::CreateWithView(const glm::mat4& model, const 
 
 void RenderTransforms::SetModel(const glm::mat4& modelMatrix)
 {
-    for (int column = 0; column < 4; ++column)
+    if (!Math::IsFinite(modelMatrix))
     {
-        for (int row = 0; row < 4; ++row)
-        {
-            if (!std::isfinite(modelMatrix[column][row]))
-            {
-                Log::Fatal("Transforms require a finite model matrix.");
-            }
-        }
+        Log::Fatal("Transforms require a finite model matrix.");
     }
     model = modelMatrix;
 }

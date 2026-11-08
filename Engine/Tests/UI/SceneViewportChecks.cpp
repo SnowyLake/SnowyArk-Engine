@@ -23,26 +23,46 @@ void TestRunner::RunSceneViewportChecks()
 {
     using Operation = SceneViewport::Operation;
     Transform transform;
-    transform.scale = { -2.0f, 0.0f, 3.0f };
+    transform.SetLocalScale({ -2.0f, 0.0f, 3.0f });
     const auto rotation = glm::quat(glm::radians(glm::vec3(20.0f, 35.0f, -70.0f)));
-    transform.rotation = rotation;
+    transform.SetLocalRotation(rotation);
     auto matrix = glm::translate(glm::mat4(1.0f), { 2.0f, 3.0f, 4.0f }) * glm::mat4_cast(rotation);
-    Require(SceneViewport::ApplyGizmo(transform, Operation::Translate, matrix) && transform.position == glm::vec3(2, 3, 4) && transform.scale == glm::vec3(-2, 0, 3) &&
-                transform.rotation == rotation && transform.dirty,
+    Require(SceneViewport::ApplyGizmo(transform, Operation::Translate, matrix) && transform.GetLocalPosition() == glm::vec3(2, 3, 4) && transform.GetLocalScale() == glm::vec3(-2, 0, 3) &&
+                std::abs(glm::dot(transform.GetLocalRotation(), rotation)) > 0.9999f,
             "Gizmo translation preserves signed and zero scale and rotation");
     matrix = glm::mat4_cast(glm::quat(glm::radians(glm::vec3(0.0f, 0.0f, 90.0f))));
-    Require(SceneViewport::ApplyGizmo(transform, Operation::Rotate, matrix) && transform.position == glm::vec3(2, 3, 4) && transform.scale == glm::vec3(-2, 0, 3) &&
-                std::abs(glm::dot(transform.rotation, transform.rotation) - 1.0f) < 0.0001f,
+    Require(SceneViewport::ApplyGizmo(transform, Operation::Rotate, matrix) && transform.GetLocalPosition() == glm::vec3(2, 3, 4) && transform.GetLocalScale() == glm::vec3(-2, 0, 3) &&
+                std::abs(glm::dot(transform.GetLocalRotation(), transform.GetLocalRotation()) - 1.0f) < 0.0001f,
             "Gizmo rotation writes a normalized quaternion without decomposing singular scale");
-    transform.scale = { -2, 1, -3 };
-    matrix = glm::scale(glm::mat4_cast(transform.rotation), { 4.0f, 5.0f, 6.0f });
-    const auto savedRotation = transform.rotation;
-    Require(SceneViewport::ApplyGizmo(transform, Operation::Scale, matrix) && glm::length(transform.scale - glm::vec3(-4, 5, -6)) < 0.0001f && transform.rotation == savedRotation,
+    transform.SetLocalScale({ -2, 1, -3 });
+    matrix = glm::scale(glm::mat4_cast(transform.GetLocalRotation()), { 4.0f, 5.0f, 6.0f });
+    const auto savedRotation = transform.GetLocalRotation();
+    Require(SceneViewport::ApplyGizmo(transform, Operation::Scale, matrix) && glm::length(transform.GetLocalScale() - glm::vec3(-4, 5, -6)) < 0.0001f && transform.GetLocalRotation() == savedRotation,
             "Gizmo local scaling preserves each axis sign and rotation");
-    const auto savedPosition = transform.position;
+    const auto savedPosition = transform.GetLocalPosition();
     matrix[0][0] = std::numeric_limits<float>::quiet_NaN();
-    transform.dirty = false;
-    Require(!SceneViewport::ApplyGizmo(transform, Operation::Translate, matrix) && transform.position == savedPosition && !transform.dirty, "Invalid Gizmo output is rejected without mutation");
+    Require(!SceneViewport::ApplyGizmo(transform, Operation::Translate, matrix) && transform.GetLocalPosition() == savedPosition, "Invalid Gizmo output is rejected without mutation");
+
+    {
+        World hierarchyWorld;
+        auto& hierarchyScene = hierarchyWorld.GetScene();
+        auto parent = hierarchyScene.CreateEntity();
+        auto child = hierarchyScene.CreateEntity();
+        const auto turn = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        parent.GetTransform().SetLocalPosition({ 10.0f, 0.0f, 0.0f });
+        parent.GetTransform().SetLocalRotation(turn);
+        parent.GetTransform().SetLocalScale(glm::vec3(2.0f));
+        Require(child.GetTransform().SetParent(parent, TransformParentMode::KeepLocal), "Gizmo test creates a parented transform");
+        const auto translated = glm::translate(glm::mat4(1.0f), { 10.0f, 4.0f, 0.0f });
+        Require(SceneViewport::ApplyGizmo(child.GetTransform(), Operation::Translate, translated) && glm::length(child.GetTransform().GetLocalPosition() - glm::vec3(2.0f, 0.0f, 0.0f)) < 0.0001f,
+                "Gizmo world translation converts through a rotated and scaled parent");
+        Require(SceneViewport::ApplyGizmo(child.GetTransform(), Operation::Rotate, glm::mat4_cast(turn)) && std::abs(child.GetTransform().GetLocalRotation().w - 1.0f) < 0.0001f,
+                "Gizmo world rotation converts through the parent's rotation");
+        parent.GetTransform().SetLocalScale({ 0.0f, 1.0f, 1.0f });
+        const auto position = child.GetTransform().GetLocalPosition();
+        Require(!SceneViewport::ApplyGizmo(child.GetTransform(), Operation::Translate, translated) && child.GetTransform().GetLocalPosition() == position,
+                "Gizmo translation rejects a singular parent without mutation");
+    }
 
     const std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(), &ImGui::DestroyContext);
     auto& io = ImGui::GetIO();
@@ -56,7 +76,7 @@ void TestRunner::RunSceneViewportChecks()
     World world;
     auto& scene = world.GetScene();
     auto entity = scene.CreateEntity("Gizmo subject");
-    entity.AddComponent<Transform>();
+
     SceneEditor editor;
     editor.Select(entity);
     const auto frame = [&]
@@ -139,13 +159,13 @@ void TestRunner::RunSceneViewportChecks()
     Require(ImGuizmo::IsUsing(), "The scale center starts a Gizmo drag");
     io.AddMousePosEvent(center.x + 20.0f, center.y);
     frame();
-    Require(entity.GetComponent<Transform>().scale.x > 1.0f, "A scale drag updates the selected Transform");
+    Require(entity.GetComponent<Transform>().GetLocalScale().x > 1.0f, "A scale drag updates the selected Transform");
     const auto gizmoView = editor.GetRenderView().view;
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddMousePosEvent(center.x + 60.0f, center.y);
     io.AddMouseWheelEvent(0, 2);
     frame();
-    Require(std::abs(entity.GetComponent<Transform>().scale.x - 1.5f) < 0.0001f, "Ctrl snaps the scale factor to half steps");
+    Require(std::abs(entity.GetComponent<Transform>().GetLocalScale().x - 1.5f) < 0.0001f, "Ctrl snaps the scale factor to half steps");
     Require(editor.GetRenderView().view == gizmoView, "A Gizmo drag blocks camera zoom");
     io.AddMousePosEvent(inspector->Pos.x + 30, inspector->Pos.y + 80);
     frame();
@@ -153,10 +173,10 @@ void TestRunner::RunSceneViewportChecks()
     io.AddKeyEvent(ImGuiMod_Ctrl, false);
     frame();
     Require(!ImGuizmo::IsUsing(), "Releasing outside Scene ends a Gizmo drag");
-    const auto releasedScale = entity.GetComponent<Transform>().scale;
+    const auto releasedScale = entity.GetComponent<Transform>().GetLocalScale();
     io.AddMousePosEvent(center.x + 60.0f, center.y);
     frame();
-    Require(entity.GetComponent<Transform>().scale == releasedScale, "Returning to Scene after release does not apply an extra scale change");
+    Require(entity.GetComponent<Transform>().GetLocalScale() == releasedScale, "Returning to Scene after release does not apply an extra scale change");
     io.AddMousePosEvent(center.x, center.y);
     frame();
     const auto beforeOrbit = editor.GetRenderView().view;

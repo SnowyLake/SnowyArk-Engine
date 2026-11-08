@@ -76,6 +76,8 @@ public:
     static void RunImageChecks();
     static void RunMeshChecks();
     static void RunSceneChecks();
+    static void RunHierarchyChecks();
+    static void RunMathChecks();
     static void RunSceneRenderChecks();
     static void RunSceneEditorChecks();
     static void RunEditorCameraChecks();

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <typeindex>
 #include <vector>
@@ -14,6 +16,7 @@ namespace SnowyArk
 {
 
 class World;
+enum class TransformParentMode;
 
 /// World-owned object storage. Its fixed address must outlive every Entity and script reference.
 class Scene
@@ -22,6 +25,7 @@ class Scene
     friend class Entity;
     friend class ScriptComponent;
     friend class ScriptSystem;
+    friend struct Transform;
 
 private:
     World& m_World;
@@ -39,13 +43,13 @@ private:
     ~Scene() = default;
 
 public:
-    /// Creates an entity with its name and internal state/script storage. Transform is opt-in.
+    /// Creates an entity with a mandatory Transform and internal name/state/script storage.
     Entity CreateEntity(std::string_view name = {});
 
     /// Wraps a live ID from this Scene's registry; IDs from other registries must never be passed here.
     Entity GetEntity(entt::entity handle);
 
-    /// Immediately marks the entity pending; scripts stop running, but components remain readable until cleanup.
+    /// Immediately marks the entity and its descendants pending; components remain readable until cleanup.
     void DestroyEntity(Entity entity);
     bool IsValid(Entity entity) const;
     bool IsActive(entt::entity handle) const;
@@ -79,6 +83,12 @@ private:
     void RequireStructuralPhase() const;
     void SetName(Entity entity, std::string_view name);
     void SetActive(Entity entity, bool active);
+    Entity GetParent(Entity entity) const;
+    size_t GetChildCount(Entity entity) const;
+    Entity GetChild(Entity entity, size_t index) const;
+    bool SetParent(Entity entity, Entity parent, TransformParentMode mode);
+    void MarkDestroySubtree(Entity entity);
+    void DestroyEntities(std::span<const entt::entity> handles);
     bool IsDestroyRequested(Entity entity) const;
     void AddScript(Entity entity, std::unique_ptr<ScriptComponent> instance, std::type_index type);
     ScriptComponent* FindScript(Entity entity, std::type_index type) const;

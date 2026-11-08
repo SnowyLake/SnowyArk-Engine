@@ -1,8 +1,7 @@
 #include <Runtime/Core/Time.h>
 
-#include <cmath>
-
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 
 namespace SnowyArk
 {
@@ -28,7 +27,7 @@ void Time::Update(const bool paused)
 
 void Time::Advance(const float seconds)
 {
-    if (!std::isfinite(seconds) || seconds < 0.0f)
+    if (!Math::IsFinite(seconds) || seconds < 0.0f)
     {
         Log::Fatal("Time::Advance requires a finite, nonnegative step in seconds.");
     }

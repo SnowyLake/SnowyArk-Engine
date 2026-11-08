@@ -33,7 +33,9 @@ Develop 部署并启用项目固定版本的 validation layer 和同步检查. �
 | 位置 (相对 `Engine/`) | 覆盖场景 |
 | --- | --- |
 | `Tests/Core/`, `Tests/Main.cpp` 的 CPU 用例 | 日志输出/异常, 有界历史与清空/快照失效, 并发写入与读取, 帧决策, 关闭等待, Shader 文件, 矩阵布局, 共享相机矩阵与模型输入校验 |
-| `Tests/Scene/` | Time 指定步长累计, 零步长, 非法输入拒绝, 实时暂停与恢复基准, World 创建时重置及创建失败保留时间, 各更新阶段时间一致; World 唯一性, Scene 所有权与系统回调归属, 名称初始化/修改及读写边界, 清理重排后的名称与状态归属, Component 绑定与移动约束, metadata 析构有效期与数据/脚本复制语义及删除/排序/owning group 重排后的归属, 脚本生命周期/启停, 回调内变更, 延迟清理, 清理后矩阵更新与清理中请求关闭, 无脚本实体回收, 系统阶段, 句柄边界和异常关闭 |
+| `Tests/Core/MathChecks.cpp` | float/double 的有限值边界、正负零、次正规数及 NaN/Inf 拒绝, 向量、四元数和矩阵每个分量的有限性, 零四元数与不可逆矩阵的有限性语义, 独立旋转转换, ZXY 顺序, 大小幅值四元数归一化, 非单位四元数转换, 无状态 hint 选解和非法输入拒绝 |
+| `Tests/Scene/` | Time 指定步长累计, 零步长, 非法输入拒绝, 实时暂停与恢复基准, World 创建时重置及创建失败保留时间, 各更新阶段时间一致; World 唯一性, Scene 所有权与系统回调归属, 名称初始化/修改及读写边界, 清理重排后的名称与状态归属, Component 绑定与移动约束, metadata 析构有效期与数据/脚本复制语义及删除/排序/owning group 重排后的归属, 脚本生命周期/启停, 回调内变更, 延迟清理, 清理与关闭回调中的即时矩阵读取, 清理中请求关闭, Transform const getter 按需刷新与各 TRS setter 写后即读, 连续读取与多次写入, 脏矩阵状态的组件复制, 无脚本实体回收, 系统阶段, 句柄边界和异常关闭 |
+| `Tests/Scene/TransformChecks.cpp` | 必备 Transform, 多级矩阵组合, 祖先变化即时读取及帧末刷新, Local/World 写入, 角度制 ZXY 欧拉角转换、奇异点邻域、显示提示与非法输入, KeepLocal/KeepWorld 重挂与原子失败, 层级复制、启停和子树销毁 |
 | `Tests/Rendering/` | 场景渲染矩阵提取与快照, 场景矩形默认值, 偏移, 裁剪, 空区域和整数溢出边界 |
 | `Tests/Platform/Windows/` | 窗口非法尺寸拒绝; GPU 测试中的窗口操作隔离在此 |
 | `Tests/Mesh/` 与图像用例 | 网格布局, 三角化, 精确去重, UV 接缝, `UInt32` 大索引, Unicode 文件路径, RGBA 通道和无效文件 |
@@ -45,7 +47,7 @@ Develop 部署并启用项目固定版本的 validation layer 和同步检查. �
 | `Tests/GAL/Vulkan/SceneRenderingChecks.cpp` | 实际 `RenderPipeline` 输出, 0/1/2/3 个模型, 启停与待删除过滤, 移位后旧区域清除, 每槽绑定扩容与复用, 偏移区域附件尺寸和空区域保留资源并执行 overlay |
 | `Tests/GAL/Vulkan/SceneImageChecks.cpp` | Scene 输出回调, 每帧槽 descriptor 复用及附件尺寸变化, UI 绘制数据对当前槽纹理 ID 的延迟解析, 尺寸变化后 Scene 输出不创建合成资源集, 同尺寸切回直接合成时创建并复用资源集 |
 | `Tests/GAL/Vulkan/UIColorChecks.cpp` | 生产 ImGui renderer 的中灰/暗灰 sRGB 解码, 半透明 RGB 与 Alpha 混合, 未解码颜色负控 |
-| `Tests/UI/SceneEditorChecks.cpp` | 无窗口 ImGui 点击和键盘输入, Scene 区域, 无 Transform 实体选择, 空名/长名/字面 `##`, Active 与 TRS 写回/轴复位, 连续 Euler 角度与外部同步, 非有限数值拒绝, 窄 Inspector 纵向数值编辑, Console 日志捕获/Filter/Copy/Clear, Hierarchy 新建/右键选择/延迟删除, Add Component 添加与去重, 折叠组件菜单的独立移除, Transform 重建后的输入缓存复位, 销毁/ID 复用/关闭后的选择失效, DPI 换算与窄窗口/零尺寸 |
+| `Tests/UI/SceneEditorChecks.cpp` | 无窗口 ImGui 点击和键盘输入, Scene 区域, 无 MeshRenderer 实体选择, 空名/长名/字面 `##`, Active 与 TRS 写回/轴复位, ZXY 多轴 Euler 输入、多圈角度换选保持、同姿态提示更新与跨 360° 外部同步, 非有限数值拒绝, 窄 Inspector 纵向数值编辑, Console 日志捕获/Filter/Copy/Clear, Hierarchy 新建/右键选择/Space 与 Enter 键盘选择/延迟删除, Add Component 添加与去重, 折叠组件菜单的独立移除, Transform 固定存在且不可移除, 销毁/ID 复用/关闭后的选择失效, DPI 换算与窄窗口/零尺寸 |
 | `Tests/UI/EditorCameraChecks.cpp` | Z 向上相机的视图和投影, 环绕/平移/缩放方向, 缩放与俯仰边界, 矩阵注入及非法输入 |
 | `Tests/UI/SceneViewportChecks.cpp` | Gizmo 矩阵写回及非法值拒绝, 实际 Gizmo 拖拽与 Ctrl 缩放吸附, Scene 外释放后重新进入不额外改值, 默认布局/合并标签/恢复/重置, 浮动 Hierarchy 标题拖动保留选择, 快捷键与鼠标输入隔离, 导航释放与失焦取消, 隐藏 Scene |
 | `Tests/UI/UIChecks.cpp` | 实际编辑器 UI 绘制数据, UI 绑定失效, 空帧, 尺寸变化, Tick 前的 UI 修改在当帧生效, `Application` World 更新先于 acquire, 使用 Scene 输出路径的跳帧模拟, 异常清理与重新初始化 |

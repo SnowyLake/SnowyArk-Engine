@@ -1,7 +1,5 @@
 #include <Runtime/Rendering/RenderView.h>
 
-#include <cmath>
-#include <initializer_list>
 #include <numbers>
 
 #include <glm/ext/matrix_clip_space.hpp>
@@ -9,6 +7,7 @@
 #include <glm/vec3.hpp>
 
 #include <Runtime/Core/Log.h>
+#include <Runtime/Core/Math.h>
 
 namespace SnowyArk
 {
@@ -24,18 +23,9 @@ RenderView RenderView::CreateDefault(const Extent2D extent)
 
 void RenderView::Validate() const
 {
-    for (const auto* matrix : { &view, &projection })
+    if (!Math::IsFinite(view) || !Math::IsFinite(projection))
     {
-        for (int column = 0; column < 4; ++column)
-        {
-            for (int row = 0; row < 4; ++row)
-            {
-                if (!std::isfinite((*matrix)[column][row]))
-                {
-                    Log::Fatal("Render view requires finite matrices.");
-                }
-            }
-        }
+        Log::Fatal("Render view requires finite matrices.");
     }
 }
 }
