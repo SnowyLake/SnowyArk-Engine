@@ -16,11 +16,11 @@
 
 ```powershell
 cmake --preset Develop -DSNOWYARK_GPU_TESTS=ON
-cmake --build Build/Develop
+cmake --build --preset Develop
 ctest --preset Develop
 ```
 
-Release 将上述 preset 名和构建目录中的 `Develop` 换成 `Release`. 成功时 CTest 应列出 `SnowyArkTests`, `SnowyArkLogTests`, `SnowyArkGpuTests` 三个测试并报告全部通过. GPU 用例超时为 30 秒; 没有发现测试时 test preset 报错. 注册与执行选项见 [Tests/CMakeLists.txt](../Tests/CMakeLists.txt).
+Release 将上述 preset 名中的 `Develop` 换成 `Release`. 成功时 CTest 应列出 `SnowyArkTests`, `SnowyArkLogTests`, `SnowyArkGpuTests` 三个测试并报告全部通过. GPU 用例超时为 30 秒; 没有发现测试时 test preset 报错. 注册与执行选项见 [Tests/CMakeLists.txt](../Tests/CMakeLists.txt).
 
 `SNOWYARK_GPU_TESTS` 默认关闭, 设置后保存在对应构建树的 CMake 缓存中. 不具备 GPU 测试环境或只需 CPU 回归时, 在同一目录执行 `cmake --preset Develop -DSNOWYARK_GPU_TESTS=OFF`, 再按上面的命令构建和测试; Release 同理.
 

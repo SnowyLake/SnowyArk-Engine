@@ -11,11 +11,11 @@
 ```powershell
 cd Engine
 cmake --preset Develop
-cmake --build Build/Develop
+cmake --build --preset Develop
 ctest --preset Develop
 ```
 
-Release 构建, 测试和 Rider 设置见 [构建与运行](Engine/Docs/Building.md).
+Release 构建和测试见 [构建与运行](Engine/Docs/Building.md).
 
 ## 开发文档
 

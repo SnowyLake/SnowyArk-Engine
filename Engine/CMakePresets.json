@@ -10,6 +10,10 @@
             "name": "Develop",
             "displayName": "Develop",
             "generator": "Ninja",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
             "binaryDir": "${sourceDir}/Build/${presetName}",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
@@ -18,17 +22,16 @@
                 "CMAKE_CXX_COMPILER": "cl",
                 "VCPKG_TARGET_TRIPLET": "x64-windows",
                 "VCPKG_HOST_TRIPLET": "x64-windows"
-            },
-            "vendor": {
-                "jetbrains.com/clion": {
-                    "toolchain": "Visual Studio"
-                }
             }
         },
         {
             "name": "Release",
             "displayName": "Release",
             "generator": "Ninja",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
             "binaryDir": "${sourceDir}/Build/${presetName}",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
@@ -37,12 +40,17 @@
                 "CMAKE_CXX_COMPILER": "cl",
                 "VCPKG_TARGET_TRIPLET": "x64-windows",
                 "VCPKG_HOST_TRIPLET": "x64-windows"
-            },
-            "vendor": {
-                "jetbrains.com/clion": {
-                    "toolchain": "Visual Studio"
-                }
             }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "Develop",
+            "configurePreset": "Develop"
+        },
+        {
+            "name": "Release",
+            "configurePreset": "Release"
         }
     ],
     "testPresets": [

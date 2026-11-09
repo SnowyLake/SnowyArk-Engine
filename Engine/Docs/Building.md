@@ -5,19 +5,18 @@
 - [环境准备](#环境准备)
 - [编译与测试](#编译与测试)
 - [C++ 格式化](#c-格式化)
-- [Rider 配置](#rider-配置)
 - [构建配置与输出](#构建配置与输出)
 - [CMake 维护](#cmake-维护)
 
 ## 环境准备
 
-本文说明 Windows 下的命令行构建, 测试和 Rider 配置, 后半部分供维护 CMake 与依赖时查阅. 构建需要 CMake 3.24 或更高版本, Ninja 和支持 C++20 的 MSVC x64 工具链. 两套 preset 都指定 `cl` 编译器, target 和 host triplet 均为 `x64-windows`.
+本文说明 Windows 下的命令行构建和测试, 后半部分供维护 CMake 与依赖时查阅. 构建需要 CMake 3.24 或更高版本, Ninja 和支持 C++20 的 MSVC x64 工具链. 两套 preset 都指定 `cl` 编译器, target 和 host triplet 均为 `x64-windows`.
 
 MSVC 需要英文编译器资源. 在 Visual Studio Installer 的 Language packs 中添加 English, 确认当前 `cl.exe` 所在目录下存在 `1033/clui.dll`; 缺少资源时配置会明确报错. 命令行操作使用已初始化编译器环境的 MSVC x64 开发者 PowerShell.
 
 编辑器和 GPU 测试需要支持 Vulkan 1.4 的 GPU 和对应驱动. 构建不需要安装 LunarG Vulkan SDK, 也不需要设置 `VULKAN_SDK` 或将 SDK 加入 `PATH`. Vulkan headers 和 loader 由 vcpkg 提供; GPU 驱动由操作系统和硬件厂商安装.
 
-安装 vcpkg 并将环境变量 `VCPKG_ROOT` 指向其根目录, 该目录下应存在 `scripts/buildsystems/vcpkg.cmake`. MSVC 开发者终端可能会把此变量改成 Visual Studio 自带的 vcpkg; 使用其他克隆时, 在初始化开发者环境之后重新设置. 共享 preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 接入清单模式.
+构建需要支持清单模式的 vcpkg. 共享 preset 通过 `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` 加载工具链, 因此配置时的 `VCPKG_ROOT` 必须指向有效的 vcpkg 根目录.
 
 构建入口为 [Engine/CMakeLists.txt](../CMakeLists.txt), 共享配置为 [CMakePresets.json](../CMakePresets.json), 依赖清单为 [vcpkg.json](../vcpkg.json). `shader-slang` 作为 host 依赖提供 Shader 编译工具. Debug 配置在 `project()` 前自动启用清单的 `validation` feature, 获取 `vulkan-validationlayers`; Release 不启用此 feature. ImGui 启用 `docking-experimental`, `glfw-binding` 和 `vulkan-binding`, 编辑器另使用 ImGuizmo.
 
@@ -27,9 +26,9 @@ MSVC 需要英文编译器资源. 在 Visual Studio Installer 的 Language packs
 
 依赖按库单独升级: 修改目标库的 override, 保留其余 override 和 baseline, 检查 vcpkg 安装计划中的直接及间接依赖变化, 完成两套配置的构建和相关测试. Override 会覆盖其他依赖的版本要求, 升级时须核对依赖间的兼容性. 更新 baseline 单独评估, 不作为日常单库升级的附带操作. 版本字段与解析规则见 [vcpkg 版本管理](https://learn.microsoft.com/zh-cn/vcpkg/users/versioning).
 
-Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/`, 包含 layer 的 JSON, DLL 及其 vcpkg DLL 依赖. 应用使用 Debug 构建, layer 使用包内的优化构建, 以减少诊断开销; validation 和同步检查照常启用. 部署目标每次构建检查更新, 不要求程序重新链接. 程序在 GLFW 初始化前将当前进程的 `VK_LAYER_PATH` 指向此目录, 因此从 Rider 或直接启动都使用项目版本, 不依赖 SDK 的系统注册. 缺少项目 manifest 时明确报错, 重新构建对应目标即可恢复. Release 不获取, 部署或主动启用 validation layer.
+Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/`, 包含 layer 的 JSON, DLL 及其 vcpkg DLL 依赖. 应用使用 Debug 构建, layer 使用包内的优化构建, 以减少诊断开销; validation 和同步检查照常启用. 部署目标每次构建检查更新, 不要求程序重新链接. 程序在 GLFW 初始化前将当前进程的 `VK_LAYER_PATH` 指向此目录, 启动时使用项目版本, 不依赖 SDK 的系统注册. 缺少项目 manifest 时明确报错, 重新构建对应目标即可恢复. Release 不获取, 部署或主动启用 validation layer.
 
-首次配置需要下载 Slang 工具包; Develop 还需要编译 validation layer 及其依赖, 后续可复用 vcpkg 二进制缓存. Slang 仅在构建时使用, 不随编辑器部署. 从依赖本机 SDK 的旧构建树迁移时, 按 [缓存与增量构建](#缓存与增量构建) 重新配置, 避免旧 Vulkan headers / library 路径继续生效.
+首次配置需要下载 Slang 工具包; Develop 还需要编译 validation layer 及其依赖, 后续可复用 vcpkg 二进制缓存. Slang 仅在构建时使用, 不随编辑器部署. 从依赖 SDK 的旧构建树迁移时, 按 [缓存与增量构建](#缓存与增量构建) 重新配置, 避免旧 Vulkan headers / library 路径继续生效.
 
 ## 编译与测试
 
@@ -48,8 +47,8 @@ Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/
 2. 编译并部署程序所需资产:
 
    ```powershell
-   cmake --build Build/Develop
-   cmake --build Build/Release
+   cmake --build --preset Develop
+   cmake --build --preset Release
    ```
 
    成功后生成 `Build/<Preset>/Source/Editor/SnowyArkEditor.exe` 和 `Build/<Preset>/Tests/SnowyArkTests.exe`, 模型, 纹理, Shader 和许可文件同时部署到程序旁. 此处 `<Preset>` 表示 `Develop` 或 `Release`.
@@ -73,7 +72,7 @@ Develop 构建会为 Editor 和 Tests 在可执行文件旁部署 `VulkanLayers/
 
 ### 缓存与增量构建
 
-从旧 SDK 路径, JSON launcher 或中文前缀缓存迁移时需要重新配置. `--fresh` 会删除目标构建树的 `CMakeCache.txt` 和关联的 `CMakeFiles/`, 自定义缓存选项须重新传入, 例如 `-DSNOWYARK_GPU_TESTS=ON`. 确认需要保留的选项后, 在 `Engine/` 执行:
+更换 vcpkg 工具链路径, 或从旧 SDK 路径, JSON launcher, 中文前缀缓存迁移时需要重新配置. `--fresh` 会删除目标构建树的 `CMakeCache.txt` 和关联的 `CMakeFiles/`, 自定义缓存选项须重新传入, 例如 `-DSNOWYARK_GPU_TESTS=ON`. 确认需要保留的选项后, 在 `Engine/` 执行:
 
 ```powershell
 cmake --fresh --preset Develop
@@ -84,7 +83,7 @@ MSVC + Ninja 使用 CMake 原生 `/showIncludes` 依赖记录. 构建入口在 `
 
 重新配置后构建两套配置, 编译命令变化会自动重编对象并更新 `.ninja_deps`. 若手工搬运或恢复了旧对象与依赖记录, 可清理旧构建产物后完整重建: `cmake --build Build/Develop --clean-first`, Release 同理. 用 `ninja -C Build/Develop -t deps` 查看保存的头文件依赖; 包含项目头文件的对象不应显示 `#deps 0`.
 
-当前项目使用 ASCII 源码路径, 已验证在 CP936 与 CP65001 之间切换配置和构建时的增量行为. 英文前缀不改变非 ASCII 路径的输出编码: 本机 Ninja 1.13.2 使用 UTF-8, MSVC 在 CP936 下报告中文路径会导致错误依赖记录和重复编译. 使用中文文件名或目录时, 配置和构建都必须在 CP65001 下运行, 可在开发者终端先执行 `chcp 65001`; 这不修改系统代码页. 源码的 `/utf-8` 选项不能替代这一步. Rider 中的非 ASCII 路径构建也需要相应的 UTF-8 进程环境, 当前推荐保持工程路径为 ASCII.
+当前项目使用 ASCII 源码路径, 已验证在 CP936 与 CP65001 之间切换配置和构建时的增量行为. 英文前缀不改变非 ASCII 路径的输出编码: Ninja 1.13.2 使用 UTF-8, MSVC 在 CP936 下报告中文路径会导致错误依赖记录和重复编译. 使用中文文件名或目录时, 配置和构建都必须在 CP65001 下运行, 可在开发者终端先执行 `chcp 65001`; 这不修改系统代码页. 源码的 `/utf-8` 选项不能替代这一步. 当前推荐保持工程路径为 ASCII.
 
 依赖回归脚本的入口, 输出和覆盖范围见 [增量构建](Testing.md#增量构建).
 
@@ -92,27 +91,26 @@ MSVC + Ninja 使用 CMake 原生 `/showIncludes` 依赖记录. 构建入口在 `
 
 `Engine/Source` 和 `Engine/Tests` 里的 `.cpp` / `.h` 按仓库根目录 `.clang-format` 处理. 配置基于 Microsoft 预设, 语言标准是 `c++20`, 缩进 4 个空格, 列宽 200, Allman 大括号. 第三方代码, vcpkg 安装目录和构建生成文件不在范围内.
 
-当前格式检查基准为 clang-format 22.1.3. 以下命令使用 Visual Studio 的 LLVM 工具, 要求已安装该组件并初始化开发者 PowerShell, 使 `VSINSTALLDIR` 指向所用的 Visual Studio. 其他安装方式需将 `$clangFormat` 改为实际工具路径.
+当前格式检查基准为 clang-format 22.1.3. 以下命令要求该版本的 `clang-format` 可从 `PATH` 调用.
 
 从仓库根目录执行. 先将 `$files` 改为本次新增或修改的自有 C++ 文件列表; 下列两个路径仅作示例, 不递归处理其他源文件. 先核对版本并检查格式:
 
 ```powershell
-$clangFormat = Join-Path $env:VSINSTALLDIR 'VC\Tools\Llvm\x64\bin\clang-format.exe'
 $files = @(
     'Engine\Source\Runtime\World\Entity.h'
     'Engine\Source\Runtime\World\Entity.cpp'
 )
-& $clangFormat --version
-& $clangFormat --dry-run --Werror $files
+clang-format --version
+clang-format --dry-run --Werror $files
 ```
 
-版本输出应为 22.1.3, 格式检查通过时退出码为 0. Rider 的捆绑工具可能使用不同版本; 要保持一致, 将其 ClangFormat 指向 `$clangFormat` 对应的同一可执行文件.
+版本输出应为 22.1.3, 格式检查通过时退出码为 0.
 
 下面的 `-i` 会原地改写 `$files` 中的文件. 确认列表后, 在同一 PowerShell 会话执行格式化并复查:
 
 ```powershell
-& $clangFormat -i $files
-& $clangFormat --dry-run --Werror $files
+clang-format -i $files
+clang-format --dry-run --Werror $files
 ```
 
 工具会从源文件目录向上查找仓库根目录 `.clang-format`. 完成后检查这些文件的差异, 确认没有改到无关内容.
@@ -129,17 +127,6 @@ $files = @(
 
 多行列表字段缩进 4, 右 `}` 单独一行. 函数参数超出列宽时仍按 `(` 后对齐. 构造函数初始化列表使用 `PackConstructorInitializers: NextLineOnly`.
 
-## Rider 配置
-
-Rider 支持直接打开, 构建和调试 CMake 工程, 参见 [JetBrains 官方说明](https://blog.jetbrains.com/dotnet/2026/03/20/rider-2026-1-release-candidate/).
-
-1. 打开 `Engine/CMakeLists.txt` 并作为项目加载, 或打开 `Engine/` 文件夹. 仓库根目录没有 CMake 入口.
-2. 在 `Settings > Build, Execution, Deployment > Toolchains` 中配置名为 `Visual Studio` 的 MSVC 工具链, 使用 x64/amd64 架构, 并确认 CMake 与 Ninja 可用. Preset 的 JetBrains vendor 字段按此名称选择工具链.
-3. 在 `Settings > Build, Execution, Deployment > CMake` 中启用导入的 `Develop` 和 `Release` 配置. 若未自动导入, 通过 `Find Action` 执行 `Load CMake Presets`, 然后重新加载 CMake 项目.
-4. 选择 `SnowyArkEditor` 运行目标. 使用 `Develop` 调试, 使用 `Release` 检查优化构建.
-
-各目标会自动收集自身目录内的 `.cpp` 和 `.h`. 如果新增文件后 Rider 尚未显示其所属目标, 执行 `Reload CMake Project`.
-
 ## 构建配置与输出
 
 | Preset | CMake build type | 用途 | 构建目录 |
@@ -149,9 +136,9 @@ Rider 支持直接打开, 构建和调试 CMake 工程, 参见 [JetBrains 官方
 
 两套配置都使用 Ninja, 并生成 `compile_commands.json`. `Develop` 是项目配置名, 对应 CMake 的标准 `Debug` 类型.
 
-Preset 只提供两项 configure preset 和对应的 test preset. 命令行构建直接指定构建目录, 不使用 build preset, 以免 Rider 同时导入 configure/build 后产生重复配置. 格式见 [CMake Presets](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html).
+Preset 提供 `Develop` 和 `Release` 两组 configure, build 和 test preset, 分别用于配置, 编译和测试. 也可以通过 `cmake --build Build/<Preset>` 直接指定构建目录. 格式见 [CMake Presets](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html).
 
-共享配置写入 `Engine/CMakePresets.json`, 不硬编码本机编译器, SDK 或 IDE 安装路径. `VCPKG_ROOT` 从环境变量读取. 编译器路径由 Rider 的本机工具链管理. 机器相关的 CMake 设置可以放在 `Engine/CMakeUserPresets.json`, 此文件和 `.idea/` 都由 Git 忽略.
+共享配置写入 `Engine/CMakePresets.json`. `VCPKG_ROOT` 从环境变量读取, `cl` 从已初始化的 MSVC x64 编译环境查找.
 
 项目的构建边界和依赖清单归属见 [模块与构建边界](Architecture.md#模块与构建边界), 其他生成内容的位置见 [目录与扩展](Architecture.md#目录与扩展).
 
