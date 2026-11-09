@@ -17,9 +17,6 @@
 #include <Runtime/Transform/Transform.h>
 #include <Runtime/World/Scene.h>
 
-// Component and hierarchy menus adapted from Hazel (Apache-2.0), with SnowyArk lifecycle and ImGui 1.92 changes.
-// See Engine/ThirdParty/Hazel/NOTICE.txt and LICENSE.txt for provenance and license terms.
-
 namespace SnowyArk
 {
 SceneEditor::SceneEditor()

@@ -159,8 +159,8 @@ Preset 只提供两项 configure preset 和对应的 test preset. 命令行构�
 
 ### 源文件与目标
 
-- Runtime, Editor, EditorUI 和 Tests 用 `GLOB_RECURSE CONFIGURE_DEPENDS` 收集各自范围内的 `.cpp` 和 `.h`. Runtime 排除 `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/`, Editor 可执行目标排除 `Editor/UI/`; `SnowyArkEditorUI` 单独收集这三个目录. 新增普通源文件不需要逐项登记. 收集不扫描整个 `Source/`, ThirdParty, 资产或构建目录. Slang 源文件在 `Engine/Assets/Shaders/`, 由 `Engine/CMake/Shaders.cmake` 显式登记并调用 `slangc`.
-- Editor 与 Tests 的共同模型, 纹理和 Shader 由 `CMake/Assets.cmake` 部署, 同时将 Hazel 许可证与来源说明以及 ImGui, ImGuizmo 许可证复制到程序旁的 `Licenses/`; 测试专用资产留在 Tests 目标. 每次构建执行 `copy_if_different`, 保证资产和许可修改或删除副本后无需重新链接即可部署.
+- Runtime, Editor, EditorUI 和 Tests 用 `GLOB_RECURSE CONFIGURE_DEPENDS` 收集各自范围内的 `.cpp` 和 `.h`. Runtime 排除 `GAL/Vulkan/UI/` 和 `Platform/Windows/UI/`, Editor 可执行目标排除 `Editor/UI/`; `SnowyArkEditorUI` 单独收集这三个目录. 新增普通源文件不需要逐项登记. 收集不扫描整个 `Source/`, 资产或构建目录. Slang 源文件在 `Engine/Assets/Shaders/`, 由 `Engine/CMake/Shaders.cmake` 显式登记并调用 `slangc`.
+- Editor 与 Tests 的共同模型, 纹理和 Shader 由 `CMake/Assets.cmake` 部署, 同时将 ImGui 与 ImGuizmo 许可证复制到程序旁的 `Licenses/`; 测试专用资产留在 Tests 目标. 每次构建执行 `copy_if_different`, 保证资产和许可修改或删除副本后无需重新链接即可部署.
 - 生成的源码写入构建目录, 再通过 `target_sources()` 显式加入目标. 临时验证代码不要长期留在目标源码目录中.
 - `Runtime/Platform/Windows/` 仅在 Windows 目标平台下参与构建. 新增平台或可选图形后端时补充选择条件. 新增独立程序时创建独立 target, 不把第二个 `main()` 放入已有目标.
 

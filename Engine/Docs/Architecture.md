@@ -91,7 +91,7 @@ Inspector 的名称输入使用动态字符串并即时调用 `SetName`, 允许�
 
 Add Component 仅列出缺少的 MeshRenderer, 已有时显示不可操作的提示. MeshRenderer 标题右侧的 `...` 菜单提供 Remove Component, 展开和折叠状态均可使用. Transform 固定存在, 不提供添加或移除入口. MeshRenderer 显示内置 Viking room 模型, 没有资源选择字段; active 层级中带 MeshRenderer 的实体参与绘制.
 
-Console 显示引擎日志历史, 包括启动日志和对象选择记录. Clear 清空历史, Copy 复制当前筛选后的消息, Filter 按大小写敏感的子串匹配, Options 中可切换 Auto-scroll. 自动滚动只在原先位于底部且有新日志时跟随; 向上翻阅时保留位置. 日志无变化时复用快照, 有变化时复制有界历史; 复制文本只在点击 Copy 时拼接. 轴控件布局参考 [Hazel 的 DrawVec3Control](https://github.com/TheCherno/Hazel/blob/1feb70572fa87fa1c4ba784a2cfeada5b4a500db/Hazelnut/src/Panels/SceneHierarchyPanel.cpp), 对象和组件菜单从同文件适配, 来源与修改说明见 [Hazel 声明](../ThirdParty/Hazel/NOTICE.txt). Console 交互参考 [Dear ImGui 示例](https://github.com/ocornut/imgui/blob/v1.92.8/imgui_demo.cpp), 实现使用本项目的数据与控件接口.
+Console 显示引擎日志历史, 包括启动日志和对象选择记录. Clear 清空历史, Copy 复制当前筛选后的消息, Filter 按大小写敏感的子串匹配, Options 中可切换 Auto-scroll. 自动滚动只在原先位于底部且有新日志时跟随; 向上翻阅时保留位置. 日志无变化时复用快照, 有变化时复制有界历史; 复制文本只在点击 Copy 时拼接. Console 交互参考 [Dear ImGui 示例](https://github.com/ocornut/imgui/blob/v1.92.8/imgui_demo.cpp), 实现使用本项目的数据与控件接口.
 
 Rotation 显示局部欧拉角, 使用角度制和 Unity 的 Z → X → Y 顺序, 内部仍保存归一化四元数. 控件空闲时同步 Transform 的 Euler hint, 切换选择后保留各对象的多圈输入, 外部旋转变化时选择接近历史显示的等价角度. 具体契约与奇异点限制见 [欧拉角与连续显示](Transform.md#欧拉角与连续显示); 坐标仍采用 [右手系和 Z 轴向上](Assets.md#顶点与矩阵).
 
