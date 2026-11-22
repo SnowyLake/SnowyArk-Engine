@@ -1,71 +1,76 @@
-# SnowyArk 开发约定
+# SnowyArk Agent 开发规范
 
-## 目录
+本文件面向参与开发和维护的 Agent, 记录仓库长期有效的架构判断, 约束边界与工作流程. 通用编码和对话规则遵循全局约定; 可以通过阅读源码直接获知的实现细节不在此重复.
 
-- [工作入口](#工作入口)
-- [代码约定](#代码约定)
-- [C++ 项目基准](#c-项目基准)
-- [验证](#验证)
-- [文档与记录](#文档与记录)
+## 文档分工与维护入口
 
-## 工作入口
-
-本文件适用于整个仓库, 仅补充项目专属约定. 通用行为, 语言, 编码和会话记录要求遵循全局规则; C++, 文档与 Markdown 要求分别遵循按需加载的共享 `cpp.md`, `doc.md` 和 `markdown.md`. 按任务阅读以下项目文档.
-
-| 任务涉及的内容 | 必读文档 |
-| --- | --- |
-| 项目进度与已有功能 | [当前范围](Engine/Docs/Architecture.md#当前范围) |
-| 目录, 模块职责或依赖关系 | [工程结构](Engine/Docs/Architecture.md) |
-| 编译, 测试或 C++ 格式化 | [构建与运行](Engine/Docs/Building.md) |
-| 源文件收集, 平台选择或编译选项 | [CMake 维护](Engine/Docs/Building.md#cmake-维护) |
-
-项目功能状态以现有实现为准, 架构文档中的后续规划不表示已经完成.
-
-## 代码约定
-
-- 目录和 C++ 文件采用 PascalCase, `CMakeLists.txt` 等工具约定的文件名保持原样.
-- GAL 抽象基类使用 `GAL` 前缀, 后端实现使用对应 API 前缀, 如 `GALDevice` / `VulkanDevice`; 文件名与主类型一致. 描述结构和枚举按用途命名.
-- 引擎类型及必要的非成员函数放在唯一命名空间 `SnowyArk` 中, 不再按 Runtime / Editor 拆嵌套命名空间. 项目自有 C++ 代码禁止使用匿名命名空间; 类专属辅助类型和常量归入类的私有成员, 函数归属遵循下节.
-- 项目头文件统一使用 `#pragma once`.
-- 新增或修改类型时, 数据型组件和保存数据的 Info 使用 `struct`, 带生命周期行为的 `ScriptComponent` 及其派生脚本使用 `class`. 此约定表达类型职责, 不要求 `struct` 的所有成员公开, 也不表示类型可平凡复制; 组件持有的 Info 成员保持 private, Info 的公开字段使用 camelCase.
-- 项目 include 使用以 `Engine/Source/` 为根的 `<Runtime/...>`, `<Editor/...>` 或 `<Tools/...>` 路径, 不使用父目录相对路径; 详见 [依赖规则](Engine/Docs/Architecture.md#依赖规则).
-- 每批自有 C++ 修改完成后, 对本次新增或修改的文件运行 clang-format, 使用仓库根目录 `.clang-format`, 并检查格式化差异. 不格式化第三方代码, 生成文件或无关文件. 工具版本, 命令和已知限制见 [C++ 格式化](Engine/Docs/Building.md#c-格式化).
-
-## C++ 项目基准
-
-以下条款用于后续新增或修改代码, 不表示现有实现已经全部符合.
-
-- 语言基线为 C++20, Windows 工具链使用 MSVC. 不引入要求 C++23 或更高版本的设施, 除非任务明确包含语言与工具链升级.
-- 函数优先归入职责所属类. 类内部辅助函数设为 private static; 需要对象状态时使用实例成员. 已有共享工具类可以复用, 不把无关功能集中到一个 Utils 类中. 全局 `main`, 必需的非成员运算符, ADL 定制点及外部接口要求的函数保留非成员形式, 不为成员化破坏语言或 API 契约.
-- GAL 的公开接口使用引擎类型. Vulkan 类型, 格式转换和底层句柄操作限于 Vulkan 后端; 工厂选择后端的既有边界见 [依赖规则](Engine/Docs/Architecture.md#依赖规则).
-- 帧级借用接口需要说明跨帧, swapchain 重建和关闭时的有效期限制.
-- GPU 资源同时满足 CPU 所有权和 GPU 使用期限要求. RAII 不能代替 fence, semaphore 等同步; 销毁, 重用或重建资源前, 必须确认相关 GPU 使用已结束, 或进入有明确定义的设备故障清理路径.
-- 跳过本帧, 请求重建等正常可恢复状态使用返回值表达; 异常故障通过异常传播至应用边界处理.
-- 关闭路径等待 GPU 失败后, 仍按既定策略尽力诊断并完成不抛异常的清理. Vulkan / GLFW 回调保留 API 要求的签名和调用约定.
-- 每帧路径新增动态分配, GPU 等待或资源重建时, 在变更说明中交代必要性. 不把全设备等待当作常规帧同步方案; 性能优化以测量为依据, 不为预期收益引入额外架构.
-
-## 验证
-
-构建与测试命令见 [编译与测试](Engine/Docs/Building.md#编译与测试).
-
-- 交付前, 对本次新增或修改的自有 C++ 文件执行 clang-format `--dry-run --Werror` 检查. 完成格式化后, 构建受影响目标并运行相关测试. 修改公共头文件或构建配置后, 检查两套构建配置.
-- 修改源文件收集逻辑或更换生成器时, 实测新增, 重命名和删除文件后的直接构建, 检查 CMake 是否能自动更新配置. 验证结束后清理本次创建的探针文件, 再检查构建清单.
-- 只修改文档时不必重新编译.
-
-## 文档与记录
-
-维护时必须遵守以下内容范围:
-
-| 位置 | 面向读者与内容范围 | 不应写入的内容 |
+| 位置 | 定位与职责 | 维护红线 |
 | --- | --- | --- |
-| 根 `README.md` | 面向使用者, 介绍项目用途, 简短使用入口, 文档链接和许可证 | 详细技术设计, 完整操作教程, AI 执行规则 |
-| 根 `AGENTS.md` | 面向 AI, 规定工作流程, 代码约定, 验证要求, 文档维护规则和必读入口 | 模块设计正文, 功能手册, 构建细节, 项目进度的重复描述 |
-| `Engine/Docs/` | 面向使用者和开发者, 保存架构, 模块与接口说明, 构建和使用指南, 设计决策; 其中 `README.md` 作为文档库索引 | AI 专用执行规则, 临时任务进度, 调试日志和会话记录 |
+| `README.md` | 面向用户介绍功能, 快速开始与文档入口 | 不写内部架构细则, 完整教程或 AI 规则 |
+| `AGENTS.md` | 面向 Agent 记录长期技术决策, 边界约束与工作流程 | 不重复代码可见的目录/接口清单, 不写模块设计正文 |
+| `Engine/Docs/` | 面向用户和开发者维护详细架构设计, 子系统契约, 使用指南与 ADR | 不写 AI 专用流程, 临时任务日志或个人本机环境设置 |
 
-项目事实和技术细则只在所属主题文档中维护一份完整说明, 其他位置保留必要摘要和链接. 发现内容越界时, 将其移到对应位置并修正引用, 不在多处保留完整副本. 各主题入口见 [文档目录](Engine/Docs/README.md).
+- **单一事实来源**: 每项技术契约只在 `Engine/Docs/` 对应主题中完整维护一份, 其他位置用链接引用; API 签名与参数细节以公开头文件注释为准, 不在文档中手写易腐化的逐函数参考手册.
+- **同步更新**: 改动功能范围, 模块边界, 接口契约, 构建配置或依赖策略时, 在同一次任务中同步更新 `Engine/Docs/` (必要时更新 `README.md`), 并明确区分已实现能力与后续规划. 引入或变更重大长期取舍时, 在 `Engine/Docs/decisions/` 补充或更新 ADR. 文档未同步前不得标记完成.
+- **渐进扩展目录**: `Engine/Docs/` 按引擎支柱组织为 2 层目录 (`Engine/Docs/<domain>/<topic>.md`), 只为已有真实内容的领域建目录, 不预先创建空目录或占位文档.
+- **按任务阅读设计契约**: 修改前先查阅受影响的文档, 避免破坏未体现在单一文件中的跨模块契约:
+  - 模块边界, 依赖方向与当前能力范围: [Engine/Docs/architecture/overview.md](Engine/Docs/architecture/overview.md)
+  - 应用启动, `Time`, 主循环帧流程, 日志与关闭顺序: [Engine/Docs/architecture/application-lifecycle.md](Engine/Docs/architecture/application-lifecycle.md)
+  - GLM 约定, 坐标系与 ZXY 欧拉角: [Engine/Docs/core/math-and-coordinates.md](Engine/Docs/core/math-and-coordinates.md)
+  - 对象生命周期, 结构修改时机与关闭顺序: [Engine/Docs/world/object-model.md](Engine/Docs/world/object-model.md)
+  - 父子层级, 即时/批量刷新与 `KeepWorld` 语义: [Engine/Docs/world/transform.md](Engine/Docs/world/transform.md)
+  - GPU 同步, 资源生命周期与状态依赖: [Engine/Docs/graphics/graphics-abstraction-layer.md](Engine/Docs/graphics/graphics-abstraction-layer.md)
+  - 渲染管线, 顶点/Uniform 布局与 Shader 约定: [Engine/Docs/graphics/rendering-pipeline.md](Engine/Docs/graphics/rendering-pipeline.md)
+  - CPU 资产加载契约与第三方资产许可: [Engine/Docs/assets/importing-and-formats.md](Engine/Docs/assets/importing-and-formats.md)
+  - 编辑器 UI 隔离, 面板架构与 sRGB 线性化: [Engine/Docs/editor/architecture.md](Engine/Docs/editor/architecture.md)
+  - CMake 维护, 依赖策略, 增量构建与格式化: [Engine/Docs/development/build-system.md](Engine/Docs/development/build-system.md), [Engine/Docs/development/code-formatting.md](Engine/Docs/development/code-formatting.md)
+  - 测试套件与验证边界: [Engine/Docs/development/testing.md](Engine/Docs/development/testing.md)
+  - 历史架构决策记录 (ADR): [Engine/Docs/decisions/README.md](Engine/Docs/decisions/README.md)
 
-项目文档仅记录通用构建要求和项目配置, 不记录个人 IDE 选择, 本机工具安装路径或个人环境设置.
+## 长期技术决策与架构边界
 
-- 新增, 修改或移除功能, 以及调整构建配置, 目录, 依赖或开发约定时, 在同一次任务中完成相关文档更新. 功能范围变化时, 同步更新架构文档的当前范围; 根 README 只保留简短介绍和入口. 文档尚未同步时, 不得将该项开发标记为完成, 也不得留待后续任务补写.
-- 创建或修改中文文档时, 必须先读取并使用项目内的 [humanizer-zh-next](.agents/skills/humanizer-zh-next/SKILL.md) 技能润色. 以仓库中的版本为准, 不使用用户目录中的同名副本; 更新时保留完整引用文件, 许可证和第三方声明.
-- 新增项目文档时, 同步更新文档库索引和相关链接. 已实现功能与后续规划分开写.
+### 模块隔离与依赖方向
+
+- `Core` 不依赖任何其他引擎模块; `Texture` 与 `Mesh` 保持纯 CPU 数据, 不依赖 GAL.
+- `World`, `Scripting` 与 `Transform` 共同构成纯 CPU 对象运行时, 不依赖 `Application`, GAL 或 Editor, 必须保持可脱离窗口与 GPU 独立运行和测试.
+- `Rendering` 只通过公开 GAL 接口录制命令, 禁止 include 任何 Vulkan 后端头文件.
+- Vulkan 原生类型, 格式转换与底层句柄严格隔离在 `Engine/Source/Runtime/GAL/Vulkan/`; `GALDevice.cpp` 是唯一的后端工厂选择边界. 后端回归探针隔离在 `Engine/Tests/GAL/Vulkan/`, 不得为测试便利向公开 GAL 添加探针或回读接口.
+- 编辑器 UI 及其平台/Vulkan 适配由 `SnowyArkEditorUI` 私有持有 ImGui / ImGuizmo 依赖; Runtime 核心库 (`SnowyArk`) 不得链接 UI 库或暴露原生窗口/图形句柄.
+
+### C++ 组织与类型约定
+
+- **语言基线**: 保持 C++20 与 Windows MSVC 基线; 除非任务明确要求升级工具链, 否则不引入 C++23+ 特性.
+- **命名空间**: 所有引擎代码统一位于唯一命名空间 `SnowyArk`, 不按 Runtime / Editor 拆分嵌套命名空间. 自有 C++ 代码禁止使用匿名命名空间; 类专属辅助类型, 常量与函数归入类的私有成员 (`private static` 或实例成员), 不堆砌泛化 `Utils` 类. 保留 `main`, 必要非成员运算符, ADL 定制点及外部 API 要求的自由函数.
+- **`struct` 与 `class` 职责区分**: 数据型组件与承载数据的 Info 使用 `struct`, 带生命周期行为的 `ScriptComponent` 及其派生脚本使用 `class`. 此约定表达职责而非暗示字段公开或可平凡复制; 组件持有的 Info 成员保持 private, Info 公开字段使用 camelCase.
+- **目录与文件命名**: `Engine/` 下的源码与顶层工程目录, C++ 文件使用 PascalCase (工具约定如 `CMakeLists.txt` 除外); `Engine/Docs/` 下的子目录与文档使用小写 kebab-case (`README.md` 除外).
+
+### 对象模型与数据不变量
+
+- 进程内单线程唯一 `World` 是当前运行时前提; 结构修改 (`CreateEntity`, `AddComponent`, `RemoveComponent`) 必须在空闲期或通过 `Scene::QueueStructuralChange` 提交, 禁止在更新回调中绕过检查直接用原始 EnTT registry 变更内部组件或销毁实体.
+- 继承 `Component` 的数据组件必须通过 `Entity::AddComponent` 挂载以完成实体绑定, 并提供正确转移基类 `ComponentInfo` 的移动语义; 禁止手动移动或交换已挂载组件.
+- 当前 EnTT 实体 ID, RTTI 类型名与内存地址均非持久化契约; 未来引入序列化时须独立设计稳定身份与类型注册.
+
+### GPU 生命周期, 同步与性能取舍
+
+- **所有权与同步分离**: GPU 资源必须同时满足 CPU 存活顺序和 GPU 使用完成条件. RAII 不能替代 fence / semaphore 同步; 销毁, 重用或重建资源前必须确认 GPU 使用已结束, 或走明确的设备故障清理路径.
+- **借用期限显式化**: 帧级借用接口 (命令缓冲, 离屏输出纹理等) 必须在契约中明确跨帧, swapchain 重建和关闭时的失效边界.
+- **避免全设备停顿**: 不把 `WaitIdle` 当作常规帧同步手段. 每帧路径若新增动态分配, GPU 等待或资源重建, 须在变更说明中交代必要性; 性能优化以实测为依据, 不为假想收益引入额外抽象层 (如延迟销毁队列, RHI 线程或 RenderGraph).
+
+### 错误处理与回调边界
+
+- 正常可恢复状态 (如跳帧, 窗口零尺寸, swapchain 重建, 不可逆父矩阵导致的 `SetWorldPosition` / `KeepWorld` 拒绝) 通过返回值表达; 契约违背与不可恢复故障通过异常传播至应用边界处理.
+- 关闭路径中等待 GPU 失败时, 通过 `CleanupWait::TryWait` 记录诊断并继续执行不抛异常的清理, 不让异常逃出析构.
+- GLFW, Vulkan 与 ImGui 回调禁止异常越过 C/ABI 边界.
+
+### 构建与依赖维护策略
+
+- **零本机 Vulkan SDK 依赖**: Vulkan headers, loader, validation layers (`Develop` 专属) 与 `slangc` 统一经 `Engine/vcpkg.json` 获取和部署, 不依赖系统 `VULKAN_SDK` 或全局 `PATH`.
+- **单库升级依赖**: 在 `Engine/vcpkg.json` 中通过 `overrides` 固定关键依赖版本; 日常升级只调整目标库 override 并检查传递依赖与两套构建结果, 不把滚动 `builtin-baseline` 当作附带操作.
+- **源码自动收集取舍**: 各目标使用局部 `GLOB_RECURSE CONFIGURE_DEPENDS` 减少清单维护成本; 保持工程路径为 ASCII 以兼容 MSVC + Ninja 原生 `/showIncludes` 增量依赖.
+
+## 变更与验证工作流
+
+1. **C++ 格式化**: 每批自有 C++ 改动完成后, 仅对本次新增或修改的自有 `.h` / `.cpp` 文件使用仓库根目录 `.clang-format` 格式化, 并在交付前执行 `clang-format --dry-run --Werror` 验证 (工具版本与命令见 [Engine/Docs/development/code-formatting.md](Engine/Docs/development/code-formatting.md)). 禁止格式化第三方代码, 生成文件或无关文件.
+2. **编译与测试**: 构建受影响目标并运行相关测试 (`ctest --preset Develop` 等, 命令见 [Engine/Docs/getting-started/building.md](Engine/Docs/getting-started/building.md#编译与测试)). 修改公共头文件, 依赖清单或构建配置后, 必须同时验证 `Develop` 与 `Release` 两套配置.
+3. **CMake 收集变更专项验证**: 修改源文件收集规则或更换生成器时, 必须实测新增, 重命名和删除源文件后的直接构建, 确认自动重配置生效, 验证后清理临时探针文件.
+4. **纯文档改动**: 仅修改文档时无需重新编译, 但须核对交叉链接与事实一致性.

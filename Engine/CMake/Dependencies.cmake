@@ -4,7 +4,7 @@ find_package(glm CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_package(tinyobjloader CONFIG REQUIRED)
-# Header package version. Runtime still needs a 1.4 loader and GPU; see Building.md.
+# Header package version. Runtime still needs a 1.4 loader and GPU; see Engine/Docs/getting-started/building.md.
 find_package(Vulkan 1.4 REQUIRED)
 
 # Discard SDK paths retained by older build trees.

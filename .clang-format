@@ -1,4 +1,4 @@
-# Verified with clang-format 22.1.3 (Visual Studio LLVM x64). See Engine/Docs/Building.md.
+# Verified with clang-format 22.1.3 (Visual Studio LLVM x64). See Engine/Docs/development/code-formatting.md.
 BasedOnStyle: Microsoft
 Standard: c++20
 ColumnLimit: 200

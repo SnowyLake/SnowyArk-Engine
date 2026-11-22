@@ -1,23 +1,52 @@
-# SnowyArk 开发文档
+# SnowyArk 文档目录
 
-本文档库面向引擎使用者和开发者. 按下表选择操作指南或接口参考; 项目目前支持的功能与未实现的能力见 [当前范围](Architecture.md#当前范围).
+本文档库按引擎功能支柱与读者角色组织, 涵盖上手指南, 架构设计, 子系统契约, 工程基础设施与架构决策记录 (ADR). 具体函数签名与参数参考保留在源码头文件注释中, 后续按需接入自动生成.
 
-## 阅读入口
+## 按读者快速导航
 
-| 工作 | 文档 |
+- **首次构建与体验编辑器**: [构建与运行](getting-started/building.md) -> [编辑器使用指南](getting-started/editor-guide.md)
+- **编写场景, 组件与脚本**: [场景与对象模型](world/object-model.md) -> [变换与父子层级](world/transform.md) -> [数学与坐标系](core/math-and-coordinates.md)
+- **扩展渲染或图形后端**: [架构总览](architecture/overview.md) -> [图形抽象层 (GAL)](graphics/graphics-abstraction-layer.md) -> [渲染管线与 Shader](graphics/rendering-pipeline.md)
+- **维护构建, 依赖与测试**: [构建系统与依赖](development/build-system.md) -> [C++ 格式化](development/code-formatting.md) -> [测试与验证](development/testing.md)
+
+## 完整目录
+
+### 入门与使用 (`getting-started/`)
+
+| 文档 | 说明 |
 | --- | --- |
-| 了解当前能力, 模块边界, 应用生命周期和扩展方向 | [架构](Architecture.md) |
-| 使用 World, Scene, Entity, 数据组件和脚本, 核对生命周期, 修改时机与模型渲染 | [场景与对象模型](ObjectModel.md) |
-| 使用父子层级、局部/世界变换, 核对脚本即时查询、批量刷新和重挂限制 | [Transform](Transform.md) |
-| 复用有限值判断、四元数与欧拉角转换, 核对 GLM 类型和数学接口边界 | [数学接口与 GLM](Math.md) |
-| 构建要求, 编译, 依赖升级与 CMake 维护 | [构建与运行](Building.md) |
-| 查看直接使用的第三方项目 | [第三方依赖](Dependencies.md) |
-| 使用或扩展 GPU 资源, 帧同步, 附件和绘制接口 | [GAL 契约](GAL.md) |
-| 修改模型, 图像, Shader 导入及 CPU/GPU 数据布局 | [资产与数据约定](Assets.md) |
-| 选择回归测试, 理解探针结果与未覆盖范围 | [测试与验证](Testing.md) |
+| [构建与运行](getting-started/building.md) | Windows 环境要求, 编译, 运行测试与启动编辑器 |
+| [编辑器使用指南](getting-started/editor-guide.md) | 停靠布局, Hierarchy / Scene / Inspector / Console 面板操作, 相机导航与 Gizmo 快捷键 |
 
-## 维护范围
+### 顶层架构 (`architecture/`)
 
-各主题分别说明构建操作, 模块边界和接口契约. 共用约定在所属主题中完整说明, 其他文档通过链接引用; API 参数细节和局部不变量以公开头文件及实现为准.
+| 文档 | 说明 |
+| --- | --- |
+| [架构总览](architecture/overview.md) | 当前实现范围与未实现边界, 构建目标, Runtime 模块划分, 依赖规则与仓库目录 |
+| [应用与帧生命周期](architecture/application-lifecycle.md) | 全局 `Time` 管理, 主循环与 `Application::Tick` 帧流程, 日志输出, 故障处理与关闭顺序 |
 
-AI 执行规范和文档维护要求见根目录 [AGENTS.md](../../AGENTS.md).
+### 核心子系统 (`core/`, `world/`, `graphics/`, `assets/`, `editor/`)
+
+| 领域 | 文档 | 说明 |
+| --- | --- | --- |
+| Core | [数学与坐标系](core/math-and-coordinates.md) | GLM 值类型约定, `Math::IsFinite`, 右手 Z-up 坐标系, ZXY 欧拉角与精度边界 |
+| World | [场景与对象模型](world/object-model.md) | `World` / `Scene` / `Entity` / `Component` / `ScriptComponent` / `System` 契约, 生命周期与修改时机 |
+| World | [变换与父子层级](world/transform.md) | 局部/世界变换, 欧拉角连续编辑提示, 即时求值与 `TransformSystem` 刷新, `KeepWorld` 重挂 |
+| Graphics | [图形抽象层 (GAL)](graphics/graphics-abstraction-layer.md) | Vulkan 1.4 能力范围, 帧槽与 SwapChain 生命周期, 资源与状态转换, 资源替换与扩展边界 |
+| Graphics | [渲染管线与 Shader](graphics/rendering-pipeline.md) | `RenderPipeline` 场景提取与多 pass 流程, 顶点与 MVP 内存布局, 相机参数与 Slang Shader 编译 |
+| Assets | [资产导入与许可](assets/importing-and-formats.md) | `ImageData` / `MeshData` / `ShaderLibrary` CPU 加载契约与源资产许可证归属 |
+| Editor | [编辑器架构](editor/architecture.md) | `SnowyArkEditorUI` 依赖隔离, 离屏视口绑定, ImGui Vulkan 适配与 sRGB 颜色线性化 |
+
+### 工程与决策 (`development/`, `decisions/`)
+
+| 文档 | 说明 |
+| --- | --- |
+| [构建系统与依赖](development/build-system.md) | `CMakePresets`, 第三方依赖清单与 vcpkg 升级策略, 本地验证层, MSVC 增量依赖与 CMake 维护 |
+| [C++ 格式化](development/code-formatting.md) | `clang-format` 基准版本, 检查/格式化命令与排版规则限制 |
+| [测试与验证](development/testing.md) | CPU/日志/GPU 测试入口, 回归套件职责, GPU 探针原理, 增量脚本与未覆盖范围 |
+| [架构决策记录 (ADR)](decisions/README.md) | 记录长期有效的关键架构取舍与背景依据 |
+
+## 相关入口
+
+- 项目简介与快速开始: [README.md](../../README.md)
+- Agent 开发规范与工作流: [AGENTS.md](../../AGENTS.md)
