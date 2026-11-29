@@ -102,9 +102,9 @@ void ScriptSystem::Cleanup(World& world)
     auto& scene = world.GetScene();
     m_DestroyScripts.clear();
     m_DestroyEntities.clear();
-    for (const auto handle : scene.m_Registry.view<EntityInfo, ScriptContainer>())
+    for (const auto handle : scene.m_Registry.view<Entity::Info, ScriptContainer>())
     {
-        const bool destroyEntity = scene.m_Registry.get<EntityInfo>(handle).m_DestroyRequested;
+        const bool destroyEntity = scene.m_Registry.get<Entity::Info>(handle).destroyRequested;
         if (destroyEntity)
         {
             m_DestroyEntities.push_back(handle);

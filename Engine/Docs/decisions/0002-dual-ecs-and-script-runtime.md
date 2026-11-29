@@ -11,7 +11,7 @@
 
 1. **双模式共享同一 `Scene`**: 以 EnTT registry 保存实体与数据组件, 配合按阶段注册的用户 `System` 承担批量处理; 同时提供 `ScriptComponent` 与 `ScriptSystem` 承担单对象生命周期 (`OnCreate` / `OnEnable` / `Start` / `Update` / `LateUpdate` / `OnDisable` / `OnDestroy`), 两者由进程内单线程唯一的 `World` 统一调度.
 2. **纯 CPU 运行时隔离**: `World`, `Scripting` 与 `Transform` 仅依赖 `Core`, EnTT 与 GLM, 禁止依赖 `Application`, GAL, `Platform` 或 `Editor`, 保证完整对象逻辑可在无窗口 CPU 测试中验证.
-3. **元数据内嵌于组件实例**: `Component` 内嵌 `ComponentInfo`, `ScriptComponent` 另内嵌 `ScriptComponentInfo` (均保持 private 成员), 随组件构造/移动/析构同步存活, 避免 `Scene` 维护额外的外置元数据表与释放钩子.
+3. **元数据内嵌于组件实例**: `Component` 内嵌私有 `Component::Info`, `ScriptComponent` 另内嵌私有 `ScriptComponent::Info` (均作为对应类的私有嵌套 `struct`, 不对外暴露), 随组件构造/移动/析构同步存活, 避免 `Scene` 维护额外的外置元数据表与释放钩子.
 4. **显式结构修改边界**: 更新回调中禁止直接增删实体或数据组件, 统一通过 `Scene::QueueStructuralChange` 在下次 `World::Update` 开头成批提交, 并采用有限批次启停对账与两段式帧末清理避免递归重入.
 5. **不把当前运行时 ID 当持久化契约**: 明确声明 EnTT 实体 ID, `typeid` RTTI 名称与内存地址均非稳定持久化格式.
 

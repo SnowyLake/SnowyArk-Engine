@@ -20,20 +20,20 @@ namespace SnowyArk
 
 class Scene;
 struct Component;
-struct ComponentInfo;
-struct ScriptComponentInfo;
 class ScriptComponent;
 class ScriptContainer;
-struct EntityInfo;
+class ScriptSystem;
 struct Transform;
 
 /// Non-owning handle. The Scene must outlive every use, including IsValid; pending destruction remains valid until cleanup.
 class Entity
 {
     friend class Scene;
-    friend class ScriptComponent;
+    friend class ScriptSystem;
 
 private:
+    struct Info;
+
     entt::entity m_Handle = entt::null;
     Scene* m_Scene = nullptr;
 
@@ -181,27 +181,21 @@ private:
     static void ValidatePublicComponent()
     {
         static_assert(!std::is_base_of_v<ScriptComponent, T>, "Use the script API for ScriptComponent.");
-        static_assert(!std::is_same_v<std::remove_cv_t<T>, ComponentInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptComponentInfo>, "Component metadata is internal.");
-        static_assert(!std::is_same_v<std::remove_cv_t<T>, EntityInfo> && !std::is_same_v<std::remove_cv_t<T>, ScriptContainer>, "Scene owns internal components.");
+        static_assert(!std::is_same_v<std::remove_cv_t<T>, Info> && !std::is_same_v<std::remove_cv_t<T>, ScriptContainer>, "Scene owns internal components.");
     }
 };
 
 /// Scene-owned entity properties; accessed through Entity's property API.
-struct EntityInfo
+struct Entity::Info
 {
-    friend class Entity;
-    friend class Scene;
-    friend class ScriptSystem;
-
-private:
-    std::string m_Name;
+    std::string name;
     // Reserved metadata; no tag lookup or layer filtering is implemented yet.
-    std::string m_Tag;
-    uint32_t m_LayerMask = 1u;
-    bool m_ActiveSelf = true;
-    bool m_DestroyRequested = false;
-    Entity m_Parent;
-    std::vector<Entity> m_Children;
+    std::string tag;
+    uint32_t layerMask = 1u;
+    bool activeSelf = true;
+    bool destroyRequested = false;
+    Entity parent;
+    std::vector<Entity> children;
 };
 
 }

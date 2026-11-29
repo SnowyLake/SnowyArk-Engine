@@ -557,7 +557,12 @@ private:
 
     static void CheckMetadataLifetime()
     {
-        static_assert(sizeof(Component) == sizeof(ComponentInfo));
+        static_assert(sizeof(Component) == sizeof(Entity));
+        static_assert(!std::is_polymorphic_v<Component>);
+        constexpr auto hasPublicInfo = []<typename T>() { return requires { typename T::Info; }; };
+        static_assert(!hasPublicInfo.template operator()<Entity>());
+        static_assert(!hasPublicInfo.template operator()<Component>());
+        static_assert(!hasPublicInfo.template operator()<ScriptComponent>());
         MetadataProbe firstProbe;
         MetadataProbe secondProbe;
         MetadataProbe scriptProbe;

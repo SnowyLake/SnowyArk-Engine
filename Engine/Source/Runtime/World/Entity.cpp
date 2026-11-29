@@ -21,7 +21,7 @@ Entity::Entity(const entt::entity handle, Scene& scene)
 
 std::string_view Entity::GetName() const
 {
-    return GetRegistryForRead().get<EntityInfo>(m_Handle).m_Name;
+    return GetRegistryForRead().get<Info>(m_Handle).name;
 }
 
 void Entity::SetName(const std::string_view name)
@@ -43,7 +43,7 @@ void Entity::SetActive(const bool active)
 
 bool Entity::IsActiveSelf() const
 {
-    return IsValid() && m_Scene->m_Registry.get<EntityInfo>(m_Handle).m_ActiveSelf;
+    return IsValid() && m_Scene->m_Registry.get<Info>(m_Handle).activeSelf;
 }
 
 bool Entity::IsActiveInHierarchy() const

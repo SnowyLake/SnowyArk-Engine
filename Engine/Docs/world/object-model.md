@@ -14,8 +14,8 @@
 | `World` | [`World.h`](../../Source/Runtime/World/World.h) | 拥有唯一 `Scene`, `ScriptSystem` 与用户系统列表; 管理注册, 固定阶段调度, 故障与关闭 |
 | `Scene` | [`Scene.h`](../../Source/Runtime/World/Scene.h) | 拥有 EnTT registry, 实体属性与结构修改队列; 结构边界校验委托所属 `World` |
 | `Entity` | [`Entity.h`](../../Source/Runtime/World/Entity.h) | 可复制的非拥有句柄 (`entt::entity` + `Scene*`), 提供名称, Active, 组件与脚本门面 |
-| `Component` / `ComponentInfo` | [`Component.h`](../../Source/Runtime/World/Component.h) | 无虚函数的公共基类, 内嵌私有 `ComponentInfo` 并通过 `GetEntity()` 返回所属实体 |
-| `ScriptComponent` / `ScriptComponentInfo` | [`ScriptComponent.h`](../../Source/Runtime/Scripting/ScriptComponent.h) | 脚本基类, 另内嵌私有 `ScriptComponentInfo` 保存启用状态与生命周期标志 |
+| `Component` | [`Component.h`](../../Source/Runtime/World/Component.h) | 无虚函数的公共基类, 私有嵌套 `Component::Info` 并通过 `GetEntity()` 返回所属实体 |
+| `ScriptComponent` | [`ScriptComponent.h`](../../Source/Runtime/Scripting/ScriptComponent.h) | 脚本基类, 另私有嵌套 `ScriptComponent::Info` 保存启用状态与生命周期标志 |
 | `ScriptContainer` / `ScriptSystem` | [`Scripting/`](../../Source/Runtime/Scripting/) | `Scene` 私有维护的脚本存储与生命周期执行器 |
 | `Transform` / `TransformSystem` | [`Transform/`](../../Source/Runtime/Transform/) | 每个实体必备的空间组件与父先子后批量刷新器 |
 
@@ -26,26 +26,26 @@
 
 ## 实体, 组件与脚本语义
 
-### 实体属性 (`EntityInfo`)
+### 实体属性 (`Entity::Info`)
 
-`Scene::CreateEntity(name)` 为实体创建内部 `EntityInfo` 与必备 `Transform` (`Transform` 不可移除或重复添加).
+`Scene::CreateEntity(name)` 为实体创建内部 `Entity::Info` 与必备 `Transform` (`Transform` 不可移除或重复添加).
 
 - **名称**: 经 `Entity::GetName()` / `SetName(std::string_view)` 读写, 允许空串与重名. 改名属于数据修改, 可在正常更新回调内直接执行, 无需排队. 已请求销毁的实体在清理前可读不可改; `World` 关闭或故障时拒绝改名.
 - **Active 状态**: `SetActive` 修改实体自身开关 (`activeSelf`); `IsActiveInHierarchy()` 与 `Scene::IsActive(handle)` 要求自身及所有祖先均 active 且未待销毁.
-- **预留字段**: `EntityInfo` 内预留 `Tag` (空串) 与 32 位 `LayerMask` (默认 `1u` 仅第 0 层; `0` 表示无层), 暂未接入公开访问或筛选逻辑.
+- **预留字段**: `Entity::Info` 内预留 `tag` (空串) 与 32 位 `layerMask` (默认 `1u` 仅第 0 层; `0` 表示无层), 暂未接入公开访问或筛选逻辑.
 
 ### 数据组件与内嵌元数据
 
-公开数据组件经 `Entity::AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 与 `RemoveComponent` 操作 (重复添加报错, 移除不存在组件无操作). 内部组件 (`EntityInfo`, `ScriptContainer`, `ComponentInfo`, `ScriptComponentInfo`) 与 `ScriptComponent` 在编译期即禁止通过普通组件 API 操作.
+公开数据组件经 `Entity::AddComponent`, `GetComponent`, `TryGetComponent`, `HasComponent` 与 `RemoveComponent` 操作 (重复添加报错, 移除不存在组件无操作). `Entity::Info`, `Component::Info` 与 `ScriptComponent::Info` 均为对应类的私有嵌套 `struct`, 不对外提供访问; `ScriptContainer` 与 `ScriptComponent` 在编译期亦禁止通过普通组件 API 操作.
 
-`Transform`, `MeshRenderer` 与 `ScriptComponent` 继承 `Component`, 但按各自存储机制管理, 不提供基类多态查询. 自定义纯数据类型或空标签可不继承 `Component` (EnTT 对空标签不分配实例存储, `AddComponent<Tag>` 返回 `void`, 不适用 `GetComponent` / `TryGetComponent`; `MeshRenderer` 因内嵌 `ComponentInfo` 已非空标签).
+`Transform`, `MeshRenderer` 与 `ScriptComponent` 继承 `Component`, 但按各自存储机制管理, 不提供基类多态查询. 自定义纯数据类型或空标签可不继承 `Component` (EnTT 对空标签不分配实例存储, `AddComponent<Tag>` 返回 `void`, 不适用 `GetComponent` / `TryGetComponent`; `MeshRenderer` 因内嵌 `Component::Info` 已非空标签).
 
 组件复制与移动约定:
 
 - **绑定时机**: 直接构造的组件未绑定实体 (`GetEntity()` 返回无效句柄). `AddComponent<T>` 与 `AddScript<T>` 返回前写入实体归属, 构造函数内尚不可访问 `GetEntity()`.
 - **复制构造**: 重置实体归属为未绑定, 脚本生命周期标志归零, 启用状态复位为 `true`; 仅复制业务数据.
 - **复制赋值**: 保留目标的全部元数据 (实体归属, 启用状态与已完成生命周期), 仅覆写业务字段; 给运行中的脚本赋值不会重跑 `OnCreate` / `Start`.
-- **移动与 EnTT 存储重排**: `ComponentInfo` 的移动操作用于 EnTT 内部搬迁组件时转移归属并清空源对象. 继承 `Component` 的数据组件必须提供正确转移基类的移动构造/赋值 (声明析构或自定义复制时显式补齐 `= default` 移动操作), 且**禁止手动 `std::move` 或 `std::swap` 已挂载组件**, 数据复制应使用 `const` 左值源.
+- **移动与 EnTT 存储重排**: `Component::Info` 的移动操作用于 EnTT 内部搬迁组件时转移归属并清空源对象. 继承 `Component` 的数据组件必须提供正确转移基类的移动构造/赋值 (声明析构或自定义复制时显式补齐 `= default` 移动操作), 且**禁止手动 `std::move` 或 `std::swap` 已挂载组件**, 数据复制应使用 `const` 左值源.
 
 ### 脚本组件
 
@@ -61,7 +61,7 @@
 | --- | --- |
 | `Entity` / `Component::GetEntity()` | 借用所属 `Scene`; `Scene` 须在所有访问 (含 `IsValid`) 期间存活. `World::Shutdown` 后至析构前 `IsValid()` 返回 `false`; `World` 析构后禁止再使用 |
 | 待销毁 `Entity` | `IsValid()` 暂为 `true`, `IsDestroyRequested()` 为 `true`; 立即退出脚本/玩法更新, 组件在清理前仍可读 |
-| `GetName()` 返回的 `std::string_view` | 借用 `EntityInfo` 内部存储; 改名, 存储重排或实体清理后立即失效 |
+| `GetName()` 返回的 `std::string_view` | 借用 `Entity::Info` 内部存储; 改名, 存储重排或实体清理后立即失效 |
 | 数据组件 `T&` / `T*` | 移除自身, 删除其他组件触发 swap-and-pop, 排序或 owning group 重排均可能使其失效; 结构修改后应重新获取 |
 | 脚本 `T&` / `T*` | 跨容器增长稳定; 实际脚本清理, 实体清理或 `World::Shutdown` 后失效 |
 | 用户 `System` 引用 | 成功注册后至 `World::Shutdown` 释放系统前有效 |
@@ -73,7 +73,7 @@
 
 每次 `World::Update` 提交结构修改后, `ScriptSystem::Prepare` 收集已有脚本快照并推进初始化. 结构提交阶段添加的脚本进入本次快照; 快照收集后在回调内添加的脚本虽立即可查, 但从下一次 `Update` 才进入生命周期.
 
-`ScriptComponentInfo` 使用 `enabled`, `destroyRequested`, `onCreateCalled`, `onEnableCalled`, `startCalled` 与 `onDestroyCalled` 追踪状态; 一次性标志在进入用户代码前即置位, `onEnableCalled` 在 `OnEnable` 前置 `true`, `OnDisable` 前置 `false`.
+`ScriptComponent::Info` 使用 `enabled`, `destroyRequested`, `onCreateCalled`, `onEnableCalled`, `startCalled` 与 `onDestroyCalled` 追踪状态; 一次性标志在进入用户代码前即置位, `onEnableCalled` 在 `OnEnable` 前置 `true`, `OnDisable` 前置 `false`.
 
 | 状态与输入 | 固定阶段动作 | 后续状态 |
 | --- | --- | --- |

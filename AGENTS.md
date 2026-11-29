@@ -41,13 +41,13 @@
 
 - **语言基线**: 保持 C++20 与 Windows MSVC 基线; 除非任务明确要求升级工具链, 否则不引入 C++23+ 特性.
 - **命名空间**: 所有引擎代码统一位于唯一命名空间 `SnowyArk`, 不按 Runtime / Editor 拆分嵌套命名空间. 自有 C++ 代码禁止使用匿名命名空间; 类专属辅助类型, 常量与函数归入类的私有成员 (`private static` 或实例成员), 不堆砌泛化 `Utils` 类. 保留 `main`, 必要非成员运算符, ADL 定制点及外部 API 要求的自由函数.
-- **`struct` 与 `class` 职责区分**: 数据型组件与承载数据的 Info 使用 `struct`, 带生命周期行为的 `ScriptComponent` 及其派生脚本使用 `class`. 此约定表达职责而非暗示字段公开或可平凡复制; 组件持有的 Info 成员保持 private, Info 公开字段使用 camelCase.
+- **`struct` 与 `class` 职责区分**: 数据型组件与承载数据的内部 `Info` 使用 `struct`, 带生命周期行为的 `ScriptComponent` 及其派生脚本使用 `class`. 此约定表达职责而非暗示字段公开或可平凡复制; 各类型的 `Info` 为对应类的私有嵌套 `struct` (不对外暴露), 其公开字段使用 camelCase.
 - **目录与文件命名**: `Engine/` 下的源码与顶层工程目录, C++ 文件使用 PascalCase (工具约定如 `CMakeLists.txt` 除外); `Engine/Docs/` 下的子目录与文档使用小写 kebab-case (`README.md` 除外).
 
 ### 对象模型与数据不变量
 
 - 进程内单线程唯一 `World` 是当前运行时前提; 结构修改 (`CreateEntity`, `AddComponent`, `RemoveComponent`) 必须在空闲期或通过 `Scene::QueueStructuralChange` 提交, 禁止在更新回调中绕过检查直接用原始 EnTT registry 变更内部组件或销毁实体.
-- 继承 `Component` 的数据组件必须通过 `Entity::AddComponent` 挂载以完成实体绑定, 并提供正确转移基类 `ComponentInfo` 的移动语义; 禁止手动移动或交换已挂载组件.
+- 继承 `Component` 的数据组件必须通过 `Entity::AddComponent` 挂载以完成实体绑定, 并提供正确转移基类 `Component::Info` 的移动语义; 禁止手动移动或交换已挂载组件.
 - 当前 EnTT 实体 ID, RTTI 类型名与内存地址均非持久化契约; 未来引入序列化时须独立设计稳定身份与类型注册.
 
 ### GPU 生命周期, 同步与性能取舍

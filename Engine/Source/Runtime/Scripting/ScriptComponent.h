@@ -5,36 +5,36 @@
 namespace SnowyArk
 {
 
-struct ScriptComponentInfo
-{
-    bool enabled = true;
-    bool destroyRequested = false;
-
-    // Set before invoking callbacks; true does not imply successful completion.
-    bool onCreateCalled = false;
-    // Reset before OnDisable; tracks the current enable cycle.
-    bool onEnableCalled = false;
-    bool startCalled = false;
-    bool onDestroyCalled = false;
-
-    ScriptComponentInfo() = default;
-    // A copied script starts fresh; assigning business fields preserves the target lifecycle.
-    ScriptComponentInfo(const ScriptComponentInfo&)
-    {
-    }
-    ScriptComponentInfo& operator=(const ScriptComponentInfo&)
-    {
-        return *this;
-    }
-};
-
 class ScriptComponent : public Component
 {
     friend class Scene;
     friend class ScriptSystem;
 
 private:
-    ScriptComponentInfo m_ScriptInfo;
+    struct Info
+    {
+        bool enabled = true;
+        bool destroyRequested = false;
+
+        // Set before invoking callbacks; true does not imply successful completion.
+        bool onCreateCalled = false;
+        // Reset before OnDisable; tracks the current enable cycle.
+        bool onEnableCalled = false;
+        bool startCalled = false;
+        bool onDestroyCalled = false;
+
+        Info() = default;
+        // A copied script starts fresh; assigning business fields preserves the target lifecycle.
+        Info(const Info&)
+        {
+        }
+        Info& operator=(const Info&)
+        {
+            return *this;
+        }
+    };
+
+    Info m_ScriptInfo;
 
 public:
     ScriptComponent() = default;

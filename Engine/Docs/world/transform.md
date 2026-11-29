@@ -5,7 +5,7 @@
 ## 组件归属与层级存储
 
 - 每个由 `Scene::CreateEntity` 创建的实体都强制拥有唯一的 `Transform` (通过 `Entity::GetTransform()` 访问), 重复添加或移除均报错.
-- 父子关系保存在 `Scene` 内部 `EntityInfo` 的带代际 `Entity` 句柄中, 不保存可能因 EnTT 重排失效的 `Transform*`. `GetParent()`, `GetChildCount()` 与 `GetChild(index)` 按挂接顺序即时反映关系 (子索引越界报错).
+- 父子关系保存在 `Scene` 内部 `Entity::Info` 的带代际 `Entity` 句柄中, 不保存可能因 EnTT 重排失效的 `Transform*`. `GetParent()`, `GetChildCount()` 与 `GetChild(index)` 按挂接顺序即时反映关系 (子索引越界报错).
 - `Transform` 可作为脱离 `Scene` 的独立值使用并查询矩阵, 但脱离 `Scene` 时禁止调用 `SetParent`.
 - **复制与移动**:
   - 复制构造复制局部 TRS 与局部 Euler hint, 重置实体归属且不复制层级, 世界缓存重算.
