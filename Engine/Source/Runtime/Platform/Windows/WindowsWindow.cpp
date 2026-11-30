@@ -44,7 +44,7 @@ bool Window::Create(const WindowDesc& desc)
     }
 
 #ifndef NDEBUG
-    // GLFW can query Vulkan before the device is created.
+    // WHY: Select the packaged layer before GLFW's first Vulkan query can discover a system SDK's validation layer.
     const std::filesystem::path layerDirectory = Path::ExecutableDirectory() / "VulkanLayers";
     if (!std::filesystem::is_regular_file(layerDirectory / "VkLayer_khronos_validation.json"))
     {

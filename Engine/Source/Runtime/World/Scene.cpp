@@ -223,10 +223,10 @@ bool Scene::SetParent(const Entity entity, const Entity parent, const TransformP
     {
         return false;
     }
-    // Reserve before unlinking so allocation failure leaves the existing hierarchy intact.
     if (parent.GetHandle() != entt::null)
     {
         auto& children = m_Registry.get<Entity::Info>(parent.GetHandle()).children;
+        // WHY: Reserve before unlinking so allocation failure leaves the existing hierarchy intact.
         children.reserve(children.size() + 1);
     }
     if (info.parent.GetHandle() != entt::null)

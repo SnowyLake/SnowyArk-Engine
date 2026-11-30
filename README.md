@@ -40,7 +40,7 @@ Release 构建, GPU 回归测试与完整环境说明见 [构建与运行指南]
 - **入门与使用**: [构建与运行](Engine/Docs/getting-started/building.md) · [编辑器使用指南](Engine/Docs/getting-started/editor-guide.md)
 - **顶层架构**: [架构总览](Engine/Docs/architecture/overview.md) · [应用与帧生命周期](Engine/Docs/architecture/application-lifecycle.md)
 - **核心子系统**: [数学与坐标系](Engine/Docs/core/math-and-coordinates.md) · [场景与对象模型](Engine/Docs/world/object-model.md) · [变换与父子层级](Engine/Docs/world/transform.md) · [图形抽象层 (GAL)](Engine/Docs/graphics/graphics-abstraction-layer.md) · [渲染管线](Engine/Docs/graphics/rendering-pipeline.md) · [资产导入](Engine/Docs/assets/importing-and-formats.md) · [编辑器架构](Engine/Docs/editor/architecture.md)
-- **工程与决策**: [构建系统与依赖](Engine/Docs/development/build-system.md) · [C++ 格式化](Engine/Docs/development/code-formatting.md) · [测试与验证](Engine/Docs/development/testing.md) · [架构决策记录](Engine/Docs/decisions/README.md)
+- **工程基础设施**: [构建系统与依赖](Engine/Docs/development/build-system.md) · [C++ 格式化](Engine/Docs/development/code-formatting.md) · [测试与验证](Engine/Docs/development/testing.md)
 
 ## 许可证
 

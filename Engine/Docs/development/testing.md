@@ -48,7 +48,7 @@ ctest --preset Develop
 
 ## GPU 探针工作原理
 
-所有绘制均走生产 GAL 接口; 后端回归探针隔离在 [`Engine/Tests/GAL/Vulkan/`](../../Tests/GAL/Vulkan/) 内部, 借助 Vulkan **occlusion query** 检查指定区域是否存在通过测试的片元, 避免为测试便利污染公开 GAL (设计取舍见 [ADR-0004](../decisions/0004-gal-fifo-and-explicit-sync.md)):
+所有绘制均通过生产 GAL 接口录制. 用于判断指定区域是否有片元通过测试的 Vulkan 遮挡查询 (occlusion query) 只在[后端测试探针](../../Tests/GAL/Vulkan/)中使用.
 
 - **二值判定**: 深度与剔除用例仅检查查询样本数为零或非零, 不依赖 precise occlusion query 或特定硬件样本数.
 - **颜色探针 (`ColorProbe.slang`)**: 在 fragment shader 中比较采样线性 RGBA 与期望值 (容差 `0.01`), 超差即 `discard`, 再以 occlusion query 检测目标区域是否有存活片元. 负的期望 alpha 启用反向比较 (保留与指定背景色不同的片元), 用于检测场景对象存在与移位后背景恢复.

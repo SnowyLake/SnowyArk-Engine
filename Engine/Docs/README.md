@@ -1,6 +1,6 @@
 # SnowyArk 文档目录
 
-本文档库按引擎功能支柱与读者角色组织, 涵盖上手指南, 架构设计, 子系统契约, 工程基础设施与架构决策记录 (ADR). 具体函数签名与参数参考保留在源码头文件注释中, 后续按需接入自动生成.
+本文档库按引擎功能支柱与读者角色组织, 涵盖上手指南, 架构设计, 子系统契约与工程基础设施. 具体函数签名与参数参考保留在源码头文件注释中, 后续按需接入自动生成.
 
 ## 按读者快速导航
 
@@ -37,14 +37,13 @@
 | Assets | [资产导入与许可](assets/importing-and-formats.md) | `ImageData` / `MeshData` / `ShaderLibrary` CPU 加载契约与源资产许可证归属 |
 | Editor | [编辑器架构](editor/architecture.md) | `SnowyArkEditorUI` 依赖隔离, 离屏视口绑定, ImGui Vulkan 适配与 sRGB 颜色线性化 |
 
-### 工程与决策 (`development/`, `decisions/`)
+### 工程基础设施 (`development/`)
 
 | 文档 | 说明 |
 | --- | --- |
 | [构建系统与依赖](development/build-system.md) | `CMakePresets`, 第三方依赖清单与 vcpkg 升级策略, 本地验证层, MSVC 增量依赖与 CMake 维护 |
 | [C++ 格式化](development/code-formatting.md) | `clang-format` 基准版本, 检查/格式化命令与排版规则限制 |
 | [测试与验证](development/testing.md) | CPU/日志/GPU 测试入口, 回归套件职责, GPU 探针原理, 增量脚本与未覆盖范围 |
-| [架构决策记录 (ADR)](decisions/README.md) | 记录长期有效的关键架构取舍与背景依据 |
 
 ## 相关入口
 

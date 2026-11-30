@@ -1,6 +1,6 @@
 # 构建系统与依赖维护
 
-本文面向维护 CMake 构建脚本, vcpkg 依赖清单与增量构建基础设施的开发者. 常规编译与启动步骤见 [构建与运行](../getting-started/building.md), 零 Vulkan SDK 决策背景见 [ADR-0001](../decisions/0001-vcpkg-only-vulkan-toolchain.md).
+本文面向维护 CMake 构建脚本, vcpkg 依赖清单与增量构建基础设施的开发者. 常规编译与启动步骤见 [构建与运行](../getting-started/building.md).
 
 ## 构建配置与 Presets
 

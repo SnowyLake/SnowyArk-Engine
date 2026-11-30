@@ -133,7 +133,7 @@ void VulkanSwapChain::Create(const uint32_t width, const uint32_t height)
         .pQueueFamilyIndices = concurrent ? queueFamilies : nullptr,
         .preTransform = capabilities.currentTransform,
         .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-        // Pace submissions to the display instead of continuously replacing queued frames.
+        // WHY: The editor relies on FIFO for frame pacing. Uncapped mailbox presentation can make desktop input stutter even at high frame rates.
         .presentMode = vk::PresentModeKHR::eFifo,
         .clipped = vk::True,
         .oldSwapchain = (m_Swapchain != nullptr) ? *m_Swapchain : vk::SwapchainKHR {},

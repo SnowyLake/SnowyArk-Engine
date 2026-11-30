@@ -4,7 +4,7 @@
 
 ## 设计定位与核心类型
 
-对象运行时基于 EnTT 构建, 仅处理 CPU 数据, 完全独立于 `Application`, 窗口, GAL 与 Editor. 引擎同时支持两条互补路径, 共享同一份 `Scene` 数据并由 `World` 统一调度 (设计背景见 [ADR-0002](../decisions/0002-dual-ecs-and-script-runtime.md)):
+对象运行时基于 EnTT 构建, 仅处理 CPU 数据, 完全独立于 `Application`, 窗口, GAL 与 Editor. ECS 数据组件和脚本组件共享同一份 `Scene` 数据, 由 `World` 统一调度.
 
 - **ECS 数据组件 + `System`**: 面向批量数据处理, 数据组件不拥有 `Update` 生命周期.
 - **`ScriptComponent`**: 面向单对象局部行为, 提供完整生命周期回调, 以独立堆分配与虚函数调用实现 (不承诺与紧凑 ECS 遍历相同的性能).

@@ -69,4 +69,4 @@ Transform 的旋转权威数据始终为归一化四元数. 普通 `GetLocalEule
 
 ## 设计边界
 
-核心设计取舍 (结合 Unity Transform 即时求值与 Unity Entities 批量刷新的混合策略, 以及严格的 `KeepWorld` 原子语义) 详见 [ADR-0003](../decisions/0003-transform-coordinate-and-keepworld.md). 当前尚未实现多线程变换任务, 物理/动画同步点, 渲染插值, 独立 `PostTransformMatrix` 与层级序列化, 深层大规模层级的性能基准亦尚未建立.
+当前尚未实现多线程变换任务, 物理/动画同步点, 渲染插值, 独立 `PostTransformMatrix` 与层级序列化, 深层大规模层级的性能基准亦尚未建立.

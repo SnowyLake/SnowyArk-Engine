@@ -1,17 +1,18 @@
 # SnowyArk Agent 开发规范
 
-本文件面向参与开发和维护的 Agent, 记录仓库长期有效的架构判断, 约束边界与工作流程. 通用编码和对话规则遵循全局约定; 可以通过阅读源码直接获知的实现细节不在此重复.
+本文件面向参与开发和维护的 Agent, 记录仓库级架构约束与工作流程. 通用编码和对话规则遵循全局约定. 可以通过阅读源码直接获知的实现细节不在此重复.
 
 ## 文档分工与维护入口
 
 | 位置 | 定位与职责 | 维护红线 |
 | --- | --- | --- |
 | `README.md` | 面向用户介绍功能, 快速开始与文档入口 | 不写内部架构细则, 完整教程或 AI 规则 |
-| `AGENTS.md` | 面向 Agent 记录长期技术决策, 边界约束与工作流程 | 不重复代码可见的目录/接口清单, 不写模块设计正文 |
-| `Engine/Docs/` | 面向用户和开发者维护详细架构设计, 子系统契约, 使用指南与 ADR | 不写 AI 专用流程, 临时任务日志或个人本机环境设置 |
+| `AGENTS.md` | 面向 Agent 记录仓库级约束与工作流程 | 不重复代码可见的目录/接口清单, 不写模块设计正文 |
+| `Engine/Docs/` | 面向用户和开发者维护详细架构设计, 子系统契约与使用指南 | 不写 AI 专用流程, 临时任务日志或个人本机环境设置 |
 
 - **单一事实来源**: 每项技术契约只在 `Engine/Docs/` 对应主题中完整维护一份, 其他位置用链接引用; API 签名与参数细节以公开头文件注释为准, 不在文档中手写易腐化的逐函数参考手册.
-- **同步更新**: 改动功能范围, 模块边界, 接口契约, 构建配置或依赖策略时, 在同一次任务中同步更新 `Engine/Docs/` (必要时更新 `README.md`), 并明确区分已实现能力与后续规划. 引入或变更重大长期取舍时, 在 `Engine/Docs/decisions/` 补充或更新 ADR. 文档未同步前不得标记完成.
+- 使用 `whydoit` 将实现本身难以说明的关键决策写成简短的英文 `WHY:` 注释, 紧贴体现该取舍的代码或构建配置. 决策改变时同步更新注释, 前提消失时删除注释.
+- **同步更新**: 改动功能范围, 模块边界, 接口契约, 构建配置或依赖策略时, 在同一次任务中同步更新 `Engine/Docs/` (必要时更新 `README.md`), 并明确区分已实现能力与后续规划. 文档未同步前不得标记完成.
 - **渐进扩展目录**: `Engine/Docs/` 按引擎支柱组织为 2 层目录 (`Engine/Docs/<domain>/<topic>.md`), 只为已有真实内容的领域建目录, 不预先创建空目录或占位文档.
 - **按任务阅读设计契约**: 修改前先查阅受影响的文档, 避免破坏未体现在单一文件中的跨模块契约:
   - 模块边界, 依赖方向与当前能力范围: [Engine/Docs/architecture/overview.md](Engine/Docs/architecture/overview.md)
@@ -25,9 +26,8 @@
   - 编辑器 UI 隔离, 面板架构与 sRGB 线性化: [Engine/Docs/editor/architecture.md](Engine/Docs/editor/architecture.md)
   - CMake 维护, 依赖策略, 增量构建与格式化: [Engine/Docs/development/build-system.md](Engine/Docs/development/build-system.md), [Engine/Docs/development/code-formatting.md](Engine/Docs/development/code-formatting.md)
   - 测试套件与验证边界: [Engine/Docs/development/testing.md](Engine/Docs/development/testing.md)
-  - 历史架构决策记录 (ADR): [Engine/Docs/decisions/README.md](Engine/Docs/decisions/README.md)
 
-## 长期技术决策与架构边界
+## 长期工程约束与架构边界
 
 ### 模块隔离与依赖方向
 

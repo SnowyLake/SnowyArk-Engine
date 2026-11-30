@@ -26,6 +26,7 @@ private:
     glm::vec3 m_LocalPosition { 0.0f };
     glm::quat m_LocalRotation { 1.0f, 0.0f, 0.0f, 0.0f };
     glm::vec3 m_LocalScale { 1.0f };
+    // WHY: The quaternion has no turn count. A per-transform hint preserves the Inspector's multi-turn input across selection changes.
     mutable glm::vec3 m_LocalEulerHint { 0.0f };
     mutable glm::mat4 m_LocalToWorld { 1.0f };
     mutable glm::quat m_WorldRotation { 1.0f, 0.0f, 0.0f, 0.0f };

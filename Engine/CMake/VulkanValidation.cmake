@@ -3,7 +3,7 @@ function(snowyark_deploy_validation targetName)
         return()
     endif()
 
-    # Use the optimized diagnostic tool even when the application is built for debugging.
+    # WHY: GPU tests fail on any validation warning, including the debug layer's warning about its own build. Deploy the optimized layer even for Develop.
     set(layerBin "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
     get_filename_component(msvcBin "${CMAKE_LINKER}" DIRECTORY)
     find_program(SNOWYARK_DUMPBIN dumpbin PATHS "${msvcBin}" NO_DEFAULT_PATH REQUIRED)

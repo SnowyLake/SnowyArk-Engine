@@ -45,4 +45,4 @@ const glm::vec3 canonicalDegrees = SnowyArk::Math::QuaternionToEuler(rotation);
 
 - **万向节奇异点**: X 轴接近 `±90°` 时存在欧拉角奇异性, 无法保证任意连续旋转轨迹下三个显示分量都保持连续.
 - **多圈显示误差上限**: `ClosestEulerAngles` 的旋转等价容差受 `float` 精度约束 (约 `0.0115°`); 当圈数过大导致无法在该容差内表示目标姿态时会丢弃多余圈数. 本实现不承诺在全部极端数值边界逐项复刻 Unity 输出.
-- 选解提示在对象上的保存与 Inspector 同步机制见 [变换与父子层级](../world/transform.md#欧拉角与连续编辑提示), 对应决策背景见 [ADR-0003](../decisions/0003-transform-coordinate-and-keepworld.md).
+- 选解提示在对象上的保存与 Inspector 同步机制见 [变换与父子层级](../world/transform.md#欧拉角与连续编辑提示).

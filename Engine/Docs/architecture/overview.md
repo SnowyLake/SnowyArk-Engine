@@ -64,7 +64,7 @@ flowchart TD
 ```text
 SnowyArk-Engine/
 ├── README.md                  # 用户简介与快速入口
-├── AGENTS.md                  # Agent 开发规范与长期决策
+├── AGENTS.md                  # Agent 开发规范与仓库级约束
 ├── Engine/
 │   ├── CMakeLists.txt         # 构建总入口
 │   ├── CMakePresets.json      # Develop / Release 共享预设

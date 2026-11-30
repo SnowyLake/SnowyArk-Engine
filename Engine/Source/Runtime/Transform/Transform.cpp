@@ -208,6 +208,7 @@ bool Transform::CalculateLocalForParent(const Entity newParent, glm::vec3& posit
     {
         return false;
     }
+    // WHY: A local TRS can preserve the world quaternion yet lose shear or change a reflection. KeepWorld requires the full world matrix to match as well.
     const glm::mat4 rebuilt = parentWorld * glm::translate(glm::mat4(1.0f), localPosition) * axes * glm::scale(glm::mat4(1.0f), localScale);
     for (int column = 0; column < 4; ++column)
     {

@@ -31,6 +31,7 @@ float4 MainFragment(VertexOutput input) : SV_Target
     bool matches = all(abs(color - expected) <= 0.01);
     if (matches != (_Expected.value.a >= 0.0))
     {
+        // WHY: An occlusion query counts the surviving samples so this color test needs no texture readback.
         discard;
     }
     return color;

@@ -112,7 +112,7 @@ void RenderPipeline::Render(GALDevice& device, GALCommandBuffer& commandBuffer, 
         {
             auto color = device.CreateTexture({ .extent = extent, .usage = TextureUsage::ColorAttachment | TextureUsage::Sampled });
             auto depth = device.CreateTexture({ .extent = extent, .format = device.GetDepthFormat(), .usage = TextureUsage::DepthAttachment });
-            // This slot has completed; release its old descriptor before replacing the texture it borrows.
+            // WHY: BeginFrame has waited for this slot, so it is safe to release its descriptor and then the texture it borrows.
             frame.composition.reset();
             frame.color = std::move(color);
             frame.depth = std::move(depth);

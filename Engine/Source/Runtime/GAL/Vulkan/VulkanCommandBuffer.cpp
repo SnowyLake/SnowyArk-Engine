@@ -340,7 +340,7 @@ void VulkanCommandBuffer::TransitionImage(const vk::Image image, const bool dept
         .image = image,
         .subresourceRange = { .aspectMask = depth ? vk::ImageAspectFlagBits::eDepth : vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1 },
     };
-    // Identical layouts still need a dependency when the preceding pass wrote the attachment.
+    // WHY: Identical layouts still need a memory dependency when the preceding pass wrote the attachment.
     m_CommandBuffer.pipelineBarrier2(vk::DependencyInfo { .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier });
 }
 

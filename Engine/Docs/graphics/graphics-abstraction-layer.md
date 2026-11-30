@@ -13,7 +13,7 @@
 
 ### 呈现模式与 `BeginFrame` / `EndFrame`
 
-- **固定 FIFO 呈现**: SwapChain 固定采用 Vulkan 必选的 `FIFO` 模式, 以显示刷新节奏约束提交, 避免无帧率上限的 `Mailbox` 循环过度排队 (设计取舍见 [ADR-0004](../decisions/0004-gal-fifo-and-explicit-sync.md)). 当前无呈现模式或帧率上限配置.
+- SwapChain 固定采用 Vulkan 必选的 **FIFO 呈现模式**, 以显示刷新节奏约束提交. 当前无呈现模式或帧率上限配置.
 - **命令缓冲借用期**: `GALDevice::BeginFrame` 返回借用的 `GALCommandBuffer*`, 有效期截止到本次 `EndFrame`, 下一次 `BeginFrame`, swapchain 重建或设备关闭. 返回 `nullptr` 表示跳帧, 不得继续录制或调用 `EndFrame`.
 - **帧槽索引**: `GetFrameIndex()` 返回当前已完成前次 GPU 执行的在途帧槽编号, **不是** swapchain image index, 也不是跨帧有效的写入许可.
 

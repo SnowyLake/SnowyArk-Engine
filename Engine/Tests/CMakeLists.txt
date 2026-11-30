@@ -17,7 +17,6 @@ target_link_libraries(
         Vulkan::Vulkan
 )
 
-# Backend-only occlusion queries verify depth and sampled colors without adding a query/readback API to GAL.
 target_compile_definitions(SnowyArkTests PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS VK_USE_PLATFORM_WIN32_KHR)
 
 add_test(NAME SnowyArkTests COMMAND SnowyArkTests)

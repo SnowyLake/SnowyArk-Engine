@@ -13,7 +13,6 @@ struct Component
     friend class Scene;
 
 private:
-    /// Instance identity is reset by copying and transferred only by storage relocation.
     struct Info
     {
         Entity entity;

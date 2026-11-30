@@ -21,11 +21,11 @@ void ScriptSystem::Prepare(World& world)
         const auto& scripts = scene.m_Registry.get<ScriptContainer>(handle).m_Scripts;
         for (const auto& entry : scripts)
         {
+            // WHY: AddScript can reallocate entries during a callback, so the frame snapshot points to the separately allocated script instances.
             m_FrameScripts.push_back({ .instance = entry.instance.get() });
         }
     }
 
-    // Only instance pointers cross callbacks; container iterators and entries may be invalidated by AddScript.
     for (const auto& item : m_FrameScripts)
     {
         auto& script = *item.instance;
@@ -36,6 +36,7 @@ void ScriptSystem::Prepare(World& world)
             script.OnCreate();
         }
     }
+    // WHY: A toggle from OnEnable or OnDisable belongs to the next notification batch regardless of script iteration order.
     for (auto& item : m_FrameScripts)
     {
         item.targetActive = WantsActive(world, *item.instance);
@@ -121,6 +122,7 @@ void ScriptSystem::Cleanup(World& world)
             }
         }
     }
+    // WHY: Keep the batch alive through every OnDestroy callback so a child can still query a parent that is also pending destruction.
     for (auto* script : m_DestroyScripts)
     {
         InvokeDestroyCallbacks(*script);
